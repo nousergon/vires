@@ -1,0 +1,16 @@
+name: tmp live probe (throwaway branch, delete after)
+on:
+  push:
+    branches: [claude/project-thread-liu1hd]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for u in https://vires.nousergon.ai/ https://vires.nousergon.ai/app/ https://vires.nousergon.ai/app/manifest.webmanifest https://vires-app.nousergon.ai/app/ https://auth.nousergon.ai/ ; do
+            printf '%s ' "$u"; curl -s -o /tmp/b -w '%{http_code} %{time_total}s %{redirect_url}\n' -m 25 "$u" || echo "curl-fail $?"
+            head -c 300 /tmp/b | tr -d '\n' | sed 's/^/  body: /'; echo
+          done
+          dig +short vires-app.nousergon.ai || true
