@@ -57,8 +57,11 @@ if ! sudo cmp -s "$UNIT_SRC" "$UNIT_LIVE" 2>/dev/null; then
   echo "systemd unit changed — installing"
   sudo cp "$UNIT_SRC" "$UNIT_LIVE"
   sudo systemctl daemon-reload
-  sudo systemctl enable vires >/dev/null 2>&1 || true
 fi
+# Enable on every deploy, not only when the unit file changed: a unit that was
+# disabled while its file stayed identical (an operational pause, then resume)
+# would otherwise run after this restart but stay off after the next reboot.
+sudo systemctl enable vires >/dev/null 2>&1 || true
 
 # --- AI coach: direct-Anthropic key hydration RETIRED (2026-08-29 ruling) --- #
 # The coach funnels through the krepis router edge (api/services/coach/agent.py
