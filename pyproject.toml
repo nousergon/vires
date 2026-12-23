@@ -1,6 +1,6 @@
 [project]
 name = "vires"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Strength-training tracker with hybrid exercise search."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -37,7 +37,14 @@ dependencies = [
     "pyjwt[crypto]>=2.13.0",
 ]
 
+[project.optional-dependencies]
+# The deployer that a host installs a release with; github-app is for a private configuration repository.
+host = ["nousergon-lib[github-app]==0.124.305"]
+
 [dependency-groups]
+# The one home of the release channel's pin; ci.yml and release.yml install these groups.
+release = ["nousergon-lib==0.124.305"]
+release-build = [{include-group = "release"}, "hatchling==1.33.0", "setuptools-scm>=9.2,<10", "uv==0.13.17"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5",
@@ -49,8 +56,39 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# A release build writes its version there first (ci.yml, wheel).
+[tool.hatch.version]
+path = "api/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["api"]
+# The built PWA, which only a release build puts there.
+artifacts = ["api/web"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"alembic.ini" = "api/migrations/alembic.ini"
+"alembic" = "api/migrations/alembic"
+
+# Every main commit is a release: `vires-version/X.Y.Z` anchors the version and each commit after it
+# adds `.postN`. The release channel restores the first anchor in CI.
+[tool.setuptools_scm]
+tag_regex = "^vires-version/(?P<version>[0-9]+[.][0-9]+[.][0-9]+)$"
+version_scheme = "post-release"
+local_scheme = "no-local-version"
+fallback_version = "0.0.0"
+
+[tool.setuptools_scm.scm.git]
+describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "vires-version/*"]
+
+# The hash-locked GitHub release (nousergon_lib.release_channel). ci.yml and release.yml read these names.
+[tool.nousergon-release]
+package = "vires"
+manifest = "vires-wheel.json"
+host-lock = "vires-host.lock"
+tag-prefix = "vires-version"
+first-anchor = "0.1.0"
+first-anchor-commit = "84227540c212b6fbddfdc8111dbb9c5ee3d80858"
+extras = ["host"]
 
 [tool.ruff]
 line-length = 100

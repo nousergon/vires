@@ -54,12 +54,31 @@ uv run uvicorn api.main:app --reload   # http://127.0.0.1:8000
 cd web && npm install && npm run dev    # http://127.0.0.1:5173
 ```
 
-Run tests + lint:
+Run tests + lint (the coach tests need [`gitleaks`](https://github.com/gitleaks/gitleaks) on the `PATH`):
 
 ```bash
 uv run pytest
 uv run ruff check .
 ```
+
+## Install a release
+
+Every green main commit is an immutable GitHub release: `vires-host.lock` holds the app, with its
+built PWA and migrations, and every dependency, each with its hash. A host needs Python 3.12 and,
+for the coach, `gitleaks`; no checkout and no Node.js. In a new virtual environment:
+
+```bash
+pip install --no-deps --require-hashes -r vires-host.lock
+package=$(python -c 'import api, os; print(os.path.dirname(api.__file__))')
+export VIRES_WEB_DIST_DIR=$package/web VIRES_DATABASE_URL=sqlite:////var/lib/vires/vires.db
+alembic -c "$package/migrations/alembic.ini" upgrade head
+python -m api.db.seed
+python -m api.services.search      # the search index; downloads the embedding model once
+uvicorn api.main:app --port 8530   # http://127.0.0.1:8530/app/
+```
+
+All settings are in [`api/config.py`](api/config.py). Set the paths of the search index and the
+coach logs too, or they are written to the current folder.
 
 ## License
 
