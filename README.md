@@ -54,7 +54,7 @@ uv run uvicorn api.main:app --reload   # http://127.0.0.1:8000
 cd web && npm install && npm run dev    # http://127.0.0.1:5173
 ```
 
-Run tests + lint:
+Run tests + lint (the coach tests need [`gitleaks`](https://github.com/gitleaks/gitleaks) on the `PATH`):
 
 ```bash
 uv run pytest
