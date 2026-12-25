@@ -1,6 +1,4 @@
-"""Plan-change audit trail: both loops write events; the program exposes them.
-vires-ops#18.
-"""
+"""Plan-change audit trail: both loops write events; the program exposes them."""
 
 from __future__ import annotations
 

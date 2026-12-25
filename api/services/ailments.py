@@ -1,5 +1,5 @@
 """Ailment episode helpers — pending check-ins, latest severity, coach context,
-same-day prescription gate (shared by every workout-start path — vires-ops#58:
+same-day prescription gate (shared by every workout-start path:
 this used to live only in api.routers.plan, so ad-hoc/template starts via
 api.routers.workouts never got gated)."""
 

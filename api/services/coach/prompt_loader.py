@@ -3,7 +3,7 @@
 The tuned coach prompt is the Vires *edge* (a Commercial-tier product), so it is
 **gitignored** and hydrated onto the box from the private source (SSM / vires-ops)
 at deploy time. The committed ``coach_system.example.txt`` is deliberately a
-competent-but-generic baseline (2026-07-08) — it encodes schema mechanism
+competent-but-generic baseline — it encodes schema mechanism
 (how to call the tool, how to read every CONTEXT field so a self-hosted deploy
 behaves correctly) but NOT coaching methodology: periodization phase
 sequencing, event/cross-training load-accounting heuristics, and the

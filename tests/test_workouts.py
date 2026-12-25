@@ -83,7 +83,7 @@ def test_start_from_template_clones_exercises(client):
 
 
 # --------------------------------------------------------------------------- #
-# Same-day ailment gate (vires-ops#58) — the Train tab's ad-hoc/template start
+# Same-day ailment gate — the Train tab's ad-hoc/template start
 # used to skip this gate entirely (only /api/plan/planned/{id}/start had it,
 # see test_plan.py). Mirrors those cases for POST /api/workouts.
 # --------------------------------------------------------------------------- #
@@ -626,7 +626,7 @@ def test_tracking_fields_surface_in_history_list(client):
     assert row["challenge_level"] == 9
 
 
-# --- offline-first set logging: client_uuid idempotency (vires-ops#48) -------- #
+# --- offline-first set logging: client_uuid idempotency -------- #
 def _session_with_exercise(client):
     ex = _ex_id(client, "barbell deadlift")
     ws = client.post("/app/api/workouts", json={"name": "Offline"}).json()

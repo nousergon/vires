@@ -1,6 +1,5 @@
 """Macro re-plan endpoints: cheap check gates the proposal; proposal is
-propose-only (nothing persisted until PUT). vires-ops#9.
-"""
+propose-only (nothing persisted until PUT)."""
 
 from __future__ import annotations
 
@@ -68,7 +67,7 @@ def test_replan_check_404_for_unknown_program(client):
 
 
 def test_severity_seven_check_in_suggests_ailment_changed(client):
-    """vires-ops#50: a severity-7 check-in on an open episode fires
+    """a severity-7 check-in on an open episode fires
     ailment_changed through the replan-check endpoint (not just the pure
     evaluate_triggers unit test in test_replan.py)."""
     prog, _ = _program(client)

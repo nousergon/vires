@@ -42,7 +42,7 @@ def _sanitize(s: str | None) -> str:
     # UNSANITISED value, so taint reached the log sink without passing the
     # replace calls; it is the only unsanitised path to the sink in this module
     # and the likely reason CodeQL alert #23 stayed open after this helper
-    # landed (alpha-engine-config-I8019). Every path now goes through the
+    # landed. Every path now goes through the
     # replace calls, and ``None`` becomes "". C1 controls (0x7f-0x9f) are
     # stripped too.
     text = "" if s is None else str(s)

@@ -4,7 +4,7 @@ Revision ID: b8c9d0e1f2a3
 Revises: a2b3c4d5e6f7
 Create Date: 2026-07-11
 
-Shared-identity cutover, phase 1 (vires-ops#60): adds the column mapping a
+Shared-identity cutover, phase 1: adds the column mapping a
 local ``User`` to nousergon-auth's stable ``user.id`` (the JWT ``sub``
 claim). Purely additive — the legacy magic-link/session/allowlist tables are
 retired only in a later migration, after the JWT path is verified live.

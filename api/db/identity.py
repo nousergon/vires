@@ -1,6 +1,6 @@
 """Current-identity resolution.
 
-The shared-identity cutover (vires-ops#60) is complete: Bearer JWT is the
+The shared-identity cutover is complete: Bearer JWT is the
 sole authentication path.
 
 An ``Authorization: Bearer <jwt>`` header carries a short-lived token minted
@@ -8,9 +8,9 @@ by the shared nousergon-auth service, verified locally against its JWKS (see
 ``api.services.auth_jwt``). The verified ``sub`` claim resolves to a local
 ``User`` via the ``identity_user_id`` column — matched by id first, then
 linked once by email, else JIT-provisioned (the deliberate, planned version
-of the backfill vires-ops#57 needed reactively).
+of the backfill needed reactively).
 
-(The legacy ``vires_session`` cookie path from vires-ops#49 — hashed opaque
+(The legacy ``vires_session`` cookie path from hashed opaque
 tokens looked up in a ``UserSession`` table — was retired by the phase-2
 destructive migration once this JWT path was verified live in production;
 see git history for that code if it's ever needed for reference.)
@@ -47,11 +47,11 @@ class Identity:
 def _resolve_identity_user(db: Session, sub: str, email: str | None) -> User:
     """Map a verified nousergon-auth identity to a local ``User`` row.
 
-    Resolution ladder (vires-ops#60): match by ``identity_user_id``; else
+    Resolution ladder: match by ``identity_user_id``; else
     link once by email (only onto a row not yet linked to a DIFFERENT
     identity); else JIT-provision a fresh ``Tenant`` + ``User``. This is the
-    contract that replaces verify-time "always mint new" — the root cause of
-    the vires-ops#57 data-orphaning incident.
+    contract that replaces verify-time "always mint new", which once
+    left a user's data on an orphaned account.
     """
     user = db.scalar(select(User).where(User.identity_user_id == sub))
     if user is not None:

@@ -180,7 +180,7 @@ def start_planned(
 ) -> WorkoutSessionOut:
     """Seed a live session from the planned prescription; link + mark completed.
 
-    Same-day ailment gate (deterministic, no LLM — vires-ops#50): a lower-
+    Same-day ailment gate (deterministic, no LLM): a lower-
     body/knee episode at severity >=8 blocks the start outright (409); at
     severity >=5 the affected exercises get a ``notes`` warning but the
     session still starts. See api.services.coach.ailment_gate.

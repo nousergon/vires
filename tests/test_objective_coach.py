@@ -1,6 +1,6 @@
 """Objective-driven generation: the objective + constraints reach the model,
 and the public baseline prompt carries the schema mechanism + safety rules
-(never the coaching methodology — see the public/private split, vires-ops#53)."""
+(never the coaching methodology — see the public/private split)."""
 
 from __future__ import annotations
 
@@ -467,7 +467,7 @@ def test_generate_feeds_full_dated_timeline(client, monkeypatch):
 
 # --------------------------------------------------------------------------- #
 # the public baseline prompt carries the mechanism (never the methodology) —
-# see the public/private split note in prompt_loader.py + vires-ops#53.
+# see the public/private split note in prompt_loader.py.
 # --------------------------------------------------------------------------- #
 def test_baseline_prompt_has_objective_awareness_and_safety_language():
     from api.services.coach.prompt_loader import load_system_prompt
@@ -485,7 +485,7 @@ def test_baseline_prompt_has_objective_awareness_and_safety_language():
 
 
 def test_baseline_prompt_stays_generic_no_proprietary_methodology():
-    """Guards the public/private split (2026-07-08, vires-ops#53): the
+    """Guards the public/private split: the
     committed baseline is a competent-but-generic example — the actual
     coaching depth (periodization phase sequencing, event/cross-training
     load-accounting heuristics, the season-phase algorithm's specific

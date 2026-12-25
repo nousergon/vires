@@ -167,7 +167,7 @@ def test_sanitize_empty():
 
 
 def test_sanitize_none_and_c1_controls():
-    """Regression for alpha-engine-config-I8019: no input bypasses the replace
+    """Regression for no input bypasses the replace
     calls (the old early ``return s`` handed back the raw value), and DEL/C1
     controls are stripped too."""
     assert push._sanitize(None) == ""

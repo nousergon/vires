@@ -1,4 +1,4 @@
-// Offline-first set-logging write path + replay (vires-ops#48).
+// Offline-first set-logging write path + replay.
 //
 // logSetOfflineFirst(): mint a client UUID, POST immediately when online; on
 // offline OR a failed POST, park the write in IndexedDB and register a
@@ -6,7 +6,7 @@
 // returns. drainQueue() is the replay engine — used by the online-event
 // fallback here (browsers without Background Sync) and importable by the SW.
 //
-// Append-wins on the client UUID (the groomer's settled ruling): the server
+// Append-wins on the client UUID: the server
 // dedupes on client_uuid, so replaying an already-landed write is a safe no-op.
 
 import { api, type SetEntry } from './api'
@@ -42,7 +42,7 @@ function newUuid(): string {
   // Math.random()/Date.now(), which is not cryptographically secure: a
   // predictable client_uuid lets one client's dedup key collide with or be
   // guessed for another's, corrupting the server-side dedup this ID exists
-  // for (CodeQL js/insecure-randomness, config-I2628).
+  // for (CodeQL js/insecure-randomness).
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
     bytes[6] = (bytes[6] & 0x0f) | 0x40 // version 4

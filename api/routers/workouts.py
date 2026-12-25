@@ -221,7 +221,7 @@ def start_workout(
 ) -> WorkoutSessionOut:
     """Start an ad-hoc session — empty, or seeded from a template.
 
-    Same-day ailment gate (deterministic, no LLM — vires-ops#58, extending
+    Same-day ailment gate (deterministic, no LLM, extending
     the planned-start gate in api.routers.plan to this path too): a lower-
     body/knee episode at severity >=8 blocks the start outright (409); at
     severity >=5 the affected template exercises get a ``notes`` warning but
@@ -688,7 +688,7 @@ def _maybe_autoregulate(
 
     Swallows + WARN-logs any failure: the finish already committed, so a bad
     adjustment must not surface as a 500 on a workout the user actually did. The
-    WARN log is the failure-recording surface (durable audit = vires-ops#18)."""
+    WARN log is the failure-recording surface."""
     if not get_settings().autoregulation_enabled:
         return
     try:
@@ -879,7 +879,7 @@ def log_set(
 ) -> SetOut:
     ws = _get_session(db, session_id, ident)
     se = _get_se(db, ws, se_id)
-    # Offline-first idempotency (vires-ops#48): the PWA mints a client_uuid per
+    # Offline-first idempotency: the PWA mints a client_uuid per
     # logged set and replays queued writes on reconnect. A replay of a set that
     # already landed must NOT append a duplicate — return the existing row.
     # Matches this codebase's idempotent-by-predicate style (see

@@ -6,7 +6,7 @@ The only thing Vires's own API still needs to expose is `/auth/me`, which
 resolves whatever identity `current_identity` (see `api.db.identity`)
 produced — bearer-JWT verified against the shared service, the sole
 authentication path since the phase-2 shared-identity migration
-(vires-ops#60) retired the legacy magic-link/session/allowlist endpoints and
+ retired the legacy magic-link/session/allowlist endpoints and
 their backing tables.
 """
 

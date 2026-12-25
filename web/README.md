@@ -31,7 +31,7 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 
-## Offline-first set logging (vires-ops#48)
+## Offline-first set logging
 
 Logging a set works offline. Each logged set is an immutable append keyed by a
 client-generated UUID (`crypto.randomUUID()`) — **append-wins with

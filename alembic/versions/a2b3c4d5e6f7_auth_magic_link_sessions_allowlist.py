@@ -4,7 +4,7 @@ Revision ID: a2b3c4d5e6f7
 Revises: e1f2a3b4c5d7
 Create Date: 2026-07-10
 
-Activates real multi-tenant auth (vires-ops#49): magic-link login backed by
+Activates real multi-tenant auth: magic-link login backed by
 a DB session (opaque token, hashed at rest — not a JWT, so it's revocable),
 allowlist-gated signup. See ``api/routers/auth.py`` and ``api/db/identity.py``.
 

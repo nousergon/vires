@@ -63,7 +63,7 @@ class User(Base):
     # doesn't block the dev row while still enforcing one account per email
     # for real signups.
     email: Mapped[str | None] = mapped_column(String, nullable=True, unique=True, index=True)
-    # The shared nousergon-auth service's stable user.id (vires-ops#60) —
+    # The shared nousergon-auth service's stable user.id —
     # the JWT `sub` claim resolves through this column. Nullable: rows predate
     # the shared service until linked (by email, once) or JIT-provisioned.
     identity_user_id: Mapped[str | None] = mapped_column(
@@ -73,7 +73,7 @@ class User(Base):
     # True for a user who signed up before the shared-identity cutover as the
     # legacy bootstrap first user, or one an admin later promoted by hand.
     # No longer gates anything server-side (the allowlist/admin endpoints it
-    # used to gate were retired with the phase-2 migration, vires-ops#60);
+    # used to gate were retired with the phase-2 migration);
     # kept because SettingsPage's Account card still displays an "admin"
     # badge for it.
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -83,7 +83,7 @@ class User(Base):
 # --------------------------------------------------------------------------- #
 # Auth — see api.routers.auth, api.db.identity. The legacy magic-link/
 # session/allowlist tables (MagicLinkToken, UserSession, AllowedEmail) were
-# retired by the phase-2 shared-identity migration (vires-ops#60) once the
+# retired by the phase-2 shared-identity migration once the
 # Bearer-JWT path against the shared nousergon-auth service was verified
 # live; see b8c9d0e1f2a3_identity_user_id and the drop migration that
 # followed it for the history.
@@ -361,7 +361,7 @@ class SetEntry(Base):
     is_warmup: Mapped[bool] = mapped_column(Boolean, default=False)
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utcnow)
-    # Client-generated UUID for an offline-first set log (vires-ops#48). The PWA
+    # Client-generated UUID for an offline-first set log. The PWA
     # mints this with crypto.randomUUID() BEFORE the POST, so a write queued in
     # IndexedDB while offline carries a stable identity across replays. The
     # unique index below makes replay idempotent: re-POSTing the same UUID under
@@ -392,7 +392,7 @@ class ActivityDetail(Base):
     per sport doesn't scale, and most cross-training has no domain-specific
     physics model worth the schema cost. Every activity — from a template or
     freeform — reduces to the same coarse load shape already established for
-    athletic-calendar events (``CalendarEvent.load``, vires-ops#33): which body
+    athletic-calendar events (``CalendarEvent.load``): which body
     regions it taxes and how hard. Reusing that vocabulary (rather than
     inventing a parallel one) means the coach's existing recovery-budget
     reasoning generalizes to logged activities for free — see

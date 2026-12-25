@@ -7,7 +7,7 @@ Create Date: 2026-07-02
 Adds ``ActivityDetail``: a generic cross-training session (climbing, swimming,
 yoga, ...) whose coarse structured load (regions/intensity) reuses the same
 vocabulary already established for athletic-calendar events
-(``CalendarEvent.load``, vires-ops#33) rather than inventing a bespoke schema
+(``CalendarEvent.load``) rather than inventing a bespoke schema
 per activity. See ``api.db.models.ActivityDetail`` docstring for the full
 rationale.
 """

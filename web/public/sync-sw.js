@@ -1,11 +1,11 @@
 /* eslint-disable */
-// Offline-first set-log sync (vires-ops#48). Imported into the workbox-generated
+// Offline-first set-log sync. Imported into the workbox-generated
 // service worker alongside push-sw.js (see vite.config → workbox.importScripts);
 // it does NOT touch push. Drains the IndexedDB queue of pending set-log writes
 // on a Background-Sync 'sync' event (registered by the page on offline/failed
 // writes), POSTing each and removing it on a server ack. The server dedupes on
 // the client-generated set UUID, so a replay of an already-landed write is a
-// safe no-op (append-wins on client UUID — the groomer's settled ruling).
+// safe no-op (append-wins on client UUID).
 //
 // This file is plain JS loaded into the SW global scope (importScripts), so it
 // re-declares the store constants rather than importing the TS queue module.

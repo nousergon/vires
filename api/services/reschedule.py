@@ -1,5 +1,5 @@
 """Automatic single-workout rescheduling — the light, deterministic "coach
-quietly moves a missed day forward" pass (Brian: missed a Thursday workout
+quietly moves a missed day forward" pass (missed a Thursday workout
 to a knee flare-up, picked it up Friday by hand, expected the app to have
 already pushed the missed day forward on its own).
 

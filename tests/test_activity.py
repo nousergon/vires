@@ -277,7 +277,7 @@ def test_activity_rejects_unknown_route_source(client):
 
 
 def test_activity_accepts_health_route_source(client):
-    # Automatic capture from the phone's health store (vires-ops#37) tags
+    # Automatic capture from the phone's health store tags
     # source='health' and rides the identical load path.
     r = client.post(
         "/app/api/workouts/activity",

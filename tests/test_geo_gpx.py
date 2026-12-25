@@ -54,7 +54,7 @@ def test_parse_accepts_bytes():
 def test_parse_rejects_entity_expansion_bomb():
     # "billion laughs" — a hostile GPX upload declaring nested entities that
     # expand to an unmanageable size. Must be rejected as a parse error
-    # rather than resolved (config-I2632, CodeQL py/xml-bomb).
+    # rather than resolved (CodeQL py/xml-bomb).
     bomb = """<?xml version="1.0"?>
 <!DOCTYPE gpx [
   <!ENTITY a "lol">

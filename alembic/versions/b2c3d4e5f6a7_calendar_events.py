@@ -1,4 +1,4 @@
-"""Athletic calendar: calendar_events (vires-ops#31).
+"""Athletic calendar: calendar_events.
 
 Revision ID: b2c3d4e5f6a7
 Revises: a1b2c3d4e5f6
@@ -6,7 +6,7 @@ Create Date: 2026-07-01
 
 Adds ``CalendarEvent``: an external athletic event (race, weekly league,
 recreation, travel, rehab window) the coach trains *around* — distinct from
-``objectives``, which the coach peaks *toward* (see vires-ops#30 for why these
+``objectives``, which the coach peaks *toward* (for why these
 must not be merged). ``load`` is a small structured JSON sub-object
 (regions/intensity/duration_min), the same JSON-column precedent as
 ``objectives.demands_profile``. ``recurrence='weekly'`` events are stored as a
@@ -17,7 +17,7 @@ occurrence-table counterpart.
 Chained after ``a1b2c3d4e5f6`` (ruck_sessions, PR #59) rather than sharing its
 revision id — the two were scaffolded independently off the same parent
 (``f1a2b3c4d5e6``) with a copy-pasted placeholder id, producing two heads that
-broke every deploy from PR #56's merge onward (vires-ops#39). ruck_sessions
+broke every deploy from PR #56's merge onward. ruck_sessions
 merged to main first, so it stays the anchor.
 """
 

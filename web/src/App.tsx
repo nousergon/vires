@@ -67,7 +67,7 @@ export default function App() {
   useRegisterSW({ immediate: true })
 
   // Fallback replay for browsers without the Background Sync API: drain the
-  // offline set-log queue whenever the tab regains connectivity (vires-ops#48).
+  // offline set-log queue whenever the tab regains connectivity.
   // Idempotent — safe to call on every mount.
   useEffect(() => {
     installOnlineReplay()
@@ -77,7 +77,7 @@ export default function App() {
     <>
       {/* SW-independent "update available" banner — shows on every page, incl.
           the login route, so a stale tab surfaces it regardless of where
-          it's parked (vires-ops#59). */}
+          it's parked. */}
       <UpdateBanner />
       <Routes>
         <Route path="/login" element={<LoginPage />} />

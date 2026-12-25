@@ -54,7 +54,7 @@ app.add_middleware(
 # root belongs to the marketing/waitlist site).
 app.include_router(health.router)
 # Everything the browser reaches over the public domain — the SPA, its API, and
-# /version (an already-open PWA's own SW-independent staleness fetch, vires-ops#59)
+# /version (an already-open PWA's own SW-independent staleness fetch)
 # — lives under /app, matching the Worker route and the app's Vite `base`.
 app.include_router(version.router, prefix="/app")
 app.include_router(auth.router, prefix="/app/api")

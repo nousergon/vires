@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
-// Native shell that wraps the existing Vite PWA (vires-ops#37). The PWA still
+// Native shell that wraps the existing Vite PWA. The PWA still
 // builds and runs standalone (`npm run build` → `dist/`); Capacitor wraps that
 // build, it does not replace it. `webDir` points at the standard Vite output.
 //

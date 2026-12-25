@@ -4,7 +4,7 @@ Revision ID: d9e0f1a2b3c4
 Revises: b3c4d5e6f7a8
 Create Date: 2026-07-09
 
-Backs vires-ops#48 (PWA offline-first set logging). The PWA mints a
+Backs offline-first set logging in the PWA. The PWA mints a
 ``crypto.randomUUID()`` per logged set BEFORE the write, queues it in IndexedDB
 while offline, and replays it on reconnect. The unique index on
 (session_exercise_id, client_uuid) makes replay idempotent — re-POSTing the same

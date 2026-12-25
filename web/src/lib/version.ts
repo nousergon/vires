@@ -1,4 +1,4 @@
-// SW-independent staleness detection (vires-ops#59).
+// SW-independent staleness detection.
 //
 // The service worker's own `autoUpdate` path can silently break — a bug, a
 // platform quirk, or just a very-long-lived tab — and leave an installed PWA

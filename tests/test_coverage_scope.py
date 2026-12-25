@@ -1,6 +1,6 @@
 """The backend coverage gate's *scope* is asserted here, not only its number.
 
-repository-baseline-policy.md §4.2 C5: the way a coverage gate stops being
+The way a coverage gate stops being
 honest is by narrowing what it measures rather than by lowering the number —
 which reads as an improvement in every report. Measured on symposion, removing
 one flag moved the reported figure from 34.76% to 92.36% with no new test
@@ -34,8 +34,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 PACKAGE_ROOT = REPO_ROOT / "api"
 
-#: The floor may be RAISED here as coverage improves. Lowering it is a policy
-#: amendment (repository-baseline-policy.md §4.2 C3), not a code change.
+#: The floor may be RAISED here as coverage improves. Lowering it needs
+#: the owner's decision, not a code change.
 MINIMUM_FLOOR = 92
 
 #: Individually justified in pyproject.toml's [tool.coverage.run] comment.
@@ -67,7 +67,7 @@ def test_coverage_floor_is_enforced_and_never_lowered() -> None:
     assert fail_under >= MINIMUM_FLOOR, (
         f"coverage floor {fail_under} is below the ratchet {MINIMUM_FLOOR}. "
         "A floor is raised as coverage improves and never lowered to make a "
-        "change pass (repository-baseline-policy.md §4.2 C3)."
+        "change pass."
     )
 
 

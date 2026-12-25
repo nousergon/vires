@@ -105,7 +105,7 @@ export default function RouteCapture({
     if (f) gpx.mutate(await f.text())
   }
 
-  // Automatic capture from the phone's health store (vires-ops#37). Native
+  // Automatic capture from the phone's health store. Native
   // (Capacitor) only — on the web PWA the source is never available, so the
   // Health tab is filtered out and this stays inert.
   const [healthAvailable, setHealthAvailable] = useState(false)

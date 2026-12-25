@@ -4,14 +4,13 @@ Revision ID: d1e2f3a4b5c6
 Revises: c9d0e1f2a3b4
 Create Date: 2026-07-14
 
-Shared-identity cutover, phase 2 (vires-ops#60) — DESTRUCTIVE. Drops
+Shared-identity cutover, phase 2 — DESTRUCTIVE. Drops
 ``magic_link_tokens``, ``user_sessions``, and ``allowed_emails``, the
 backing tables for the legacy email magic-link login, cookie-based
-sessions, and admin signup allowlist (vires-ops#49). Phase 1
+sessions, and admin signup allowlist. Phase 1
 (b8c9d0e1f2a3_identity_user_id) added the Bearer-JWT path against the
 shared nousergon-auth service alongside the legacy path, non-destructively;
-that JWT path has since been verified live in production (see
-vires-ops#60's own comment thread, 2026-07-11 — a real login exercised end
+that JWT path has since been verified live in production (a real login exercised end
 to end with full history intact), so the legacy tables and the endpoints/
 code that used them (``api.routers.auth``'s magic-link/session/allowlist
 routes, ``api.db.identity``'s cookie-lookup branch) are retired for good in

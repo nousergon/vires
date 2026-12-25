@@ -36,8 +36,7 @@ describe('LoginPage', () => {
   })
 
   it('surfaces a server error (e.g. rate limit) from the shared service', async () => {
-    // The allowlist gate answers uniformly (unapproved looks like success —
-    // nousergon-auth#4), so the realistic error a user can still see here is a
+    // The allowlist gate answers uniformly (unapproved looks like success), so the realistic error a user can still see here is a
     // rate-limit rejection.
     magicLink.mockResolvedValue({
       error: { message: 'Too many requests. Please try again later.' },

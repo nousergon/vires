@@ -1,4 +1,4 @@
-"""SPA fallback must never escape web_dist_dir (config#2631, CodeQL py/path-injection).
+"""SPA fallback must never escape web_dist_dir (CodeQL py/path-injection).
 
 The fix uses a mount-time whitelist approach (not a per-request containment
 check): _safe_dist_path was replaced by _fallback_files dict populated at

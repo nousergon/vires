@@ -17,7 +17,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
-      // repository-baseline-policy.md §4.2 C1/C5 — the honest-scope flag for
+      // The honest-scope flag for
       // the v8/vitest provider: report on every file matched by `include`,
       // not only the subset a test happened to import. Without this a
       // reported figure measures the tested subset and reports it as the
@@ -38,8 +38,7 @@ export default defineConfig({
       // Native coverage GATE: CI fails if frontend coverage drops below these
       // floors. Ratchet — raise as component coverage grows. Raised
       // 2026-09-10 against a measured 71.27% stmts / 67.28% branches /
-      // 65.35% functions / 73.36% lines (repository-baseline-policy.md §4.2
-      // C3); the remainder is browser-API glue jsdom can't exercise —
+      // 65.35% functions / 73.36% lines; the remainder is browser-API glue jsdom can't exercise —
       // push/recorder/wakeLock — plus the App shell.
       thresholds: {
         statements: 70,

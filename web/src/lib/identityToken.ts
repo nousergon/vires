@@ -1,4 +1,4 @@
-// Short-lived identity JWT for Vires's own API (vires-ops#60).
+// Short-lived identity JWT for Vires's own API.
 //
 // The shared nousergon-auth session lives in a cross-subdomain cookie the
 // FastAPI backend can't verify directly; instead the SPA mints a 15-minute

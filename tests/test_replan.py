@@ -157,7 +157,7 @@ def test_new_objective_outside_the_season_fires_changed():
 
 
 # --------------------------------------------------------------------------- #
-# ailment_changed (vires-ops#50)
+# ailment_changed
 # --------------------------------------------------------------------------- #
 def test_severity_seven_check_in_fires_ailment_changed():
     # A single check-in at 7/10 — already at/above the severity threshold (6).
