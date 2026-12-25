@@ -2,8 +2,7 @@
 # the generalized any-vendor guard (alpha-engine-config-I9295). Schema:
 # nousergon-lib scripts/provider_linkage_guard.py::load_allowlist. Every
 # entry needs path, pattern, reason, expires (a past date fails CI) and
-# tracking. The legacy .openrouter-allowlist.yaml stays beside it until the
-# OpenRouter-only guard is retired fleet-wide.
+# tracking.
 schema_version: 1
 entries:
   - path: api/config.py
@@ -41,13 +40,5 @@ entries:
       here. Coach calls go through krepis by model group; the one direct
       OpenAI use is the STT entry above, which this lock line does not
       license.
-    expires: "2027-04-30"
-    tracking: alpha-engine-config-I9295
-  - path: .openrouter-allowlist.yaml
-    pattern: "openrouter:env_key"
-    reason: >-
-      The legacy OpenRouter guard's own allowlist, whose prose names the
-      scrubbed OpenRouter key variable. Configuration of a guard, not a call
-      site; goes away with that file.
     expires: "2027-04-30"
     tracking: alpha-engine-config-I9295
