@@ -1,9 +1,8 @@
 # .provider-linkage-allowlist.yaml — pre-cleared provider-linkage matches for
-# the generalized any-vendor guard (alpha-engine-config-I9295). Schema:
+# the generalized any-vendor guard. Schema:
 # nousergon-lib scripts/provider_linkage_guard.py::load_allowlist. Every
 # entry needs path, pattern, reason, expires (a past date fails CI) and
-# tracking. The legacy .openrouter-allowlist.yaml stays beside it until the
-# OpenRouter-only guard is retired fleet-wide.
+# tracking.
 schema_version: 1
 entries:
   - path: api/config.py
