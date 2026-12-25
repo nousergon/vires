@@ -20,6 +20,7 @@ from api.config import get_settings
 from api.routers import (
     ailments,
     auth,
+    calendar,
     coach,
     constraints,
     exercises,
@@ -62,6 +63,7 @@ app.include_router(templates.router, prefix="/app/api")
 app.include_router(workouts.router, prefix="/app/api")
 app.include_router(settings_router.router, prefix="/app/api")
 app.include_router(plan.router, prefix="/app/api")
+app.include_router(calendar.router, prefix="/app/api")
 app.include_router(coach.router, prefix="/app/api")
 app.include_router(objectives.router, prefix="/app/api")
 app.include_router(constraints.router, prefix="/app/api")

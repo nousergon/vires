@@ -421,7 +421,7 @@ class ActivityDetail(Base):
     "planned" vs. "happened" distinction anywhere in this schema: whether a
     row is upcoming or already occurred is derived purely from
     ``WorkoutSession.started_at``/``ended_at`` vs. "now" at read time (see
-    ``api.routers.plan.calendar``'s status derivation) — never a column
+    ``api.routers.calendar.calendar``'s status derivation) — never a column
     here. ``sport``/``event_end_date``/``recurrence``/``objective_id`` are
     the event-only axes that had no prior home on this table; a "weekly"
     recurring row is never itself closed out (``ended_at`` stays ``None``)
