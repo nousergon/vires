@@ -1,8 +1,7 @@
 # .provider-linkage-allowlist.yaml — pre-cleared provider-linkage matches for
 # the generalized any-vendor guard. Schema:
 # nousergon-lib scripts/provider_linkage_guard.py::load_allowlist. Every
-# entry needs path, pattern, reason, expires (a past date fails CI) and
-# tracking.
+# entry needs path, pattern, reason, and expires (a past date fails CI).
 schema_version: 1
 entries:
   - path: api/config.py
@@ -10,11 +9,10 @@ entries:
     reason: >-
       LIVE direct linkage, baselined rather than cleared: speech-to-text
       (`stt_base_url`, /coach/transcribe) posts audio straight to the OpenAI
-      Whisper endpoint, outside the krepis router. Tracked as genuine
-      migration debt by vires-ops-I82 / -I81; the short expiry makes this
-      entry go red if the migration stalls.
+      Whisper endpoint, outside the krepis router. It is
+      migration debt; the short expiry makes this entry go red if the
+      migration stalls.
     expires: "2027-04-30"
-    tracking: vires-ops-I82
   - path: uv.lock
     pattern: "openai:dist"
     reason: >-
@@ -24,4 +22,3 @@ entries:
       OpenAI use is the STT entry above, which this lock line does not
       license.
     expires: "2027-04-30"
-    tracking: alpha-engine-config-I9295
