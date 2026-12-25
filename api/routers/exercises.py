@@ -20,9 +20,8 @@ from api.schemas.exercise import (
     ExercisePerformance,
     ExerciseSearchOut,
     ExerciseSuggestion,
-    PerformedSet,
 )
-from api.serializers import to_exercise_brief
+from api.serializers import to_exercise_brief, to_performance
 from api.serializers import to_exercise_out as to_out
 from api.services.exercise_swap import suggest_substitutes
 from api.services.search import get_search_service
@@ -208,24 +207,4 @@ def exercise_history(
         .order_by(WorkoutSession.started_at.desc())
         .limit(limit)
     ).all()
-    out: list[ExercisePerformance] = []
-    for se in rows:
-        out.append(
-            ExercisePerformance(
-                session_id=se.session_id,
-                session_name=se.session.name,
-                date=se.session.started_at,
-                sets=[
-                    PerformedSet(
-                        set_number=s.set_number,
-                        reps=s.reps,
-                        weight=s.weight,
-                        rpe=s.rpe,
-                        duration_seconds=s.duration_seconds,
-                        is_warmup=s.is_warmup,
-                    )
-                    for s in se.sets
-                ],
-            )
-        )
-    return out
+    return [to_performance(se) for se in rows]

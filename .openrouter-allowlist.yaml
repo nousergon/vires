@@ -31,15 +31,6 @@ entries:
       names the identifiers it documents the absence of, not a call site.
     expires: "2027-08-29"
     tracking: alpha-engine-config-I9092
-  - path: infrastructure/deploy-on-merge.sh
-    pattern: env_key
-    reason: >-
-      Scrubs any VIRES_OPENROUTER_API_KEY a PRIOR deploy left in .env — the
-      opposite of a linkage: this line only ever removes the credential, and
-      no code path in the app reads it anymore (I9092; generalized further
-      2026-08-29 to scrub the retired Anthropic key too).
-    expires: "2027-08-29"
-    tracking: alpha-engine-config-I9092
   - path: tests/test_coach.py
     pattern: provider_literal
     reason: >-

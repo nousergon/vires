@@ -22,7 +22,7 @@ from api.db.models import (
     WorkoutTemplate,
 )
 from api.db.session import get_db
-from api.schemas.exercise import ExercisePerformance, PerformedSet
+from api.schemas.exercise import ExercisePerformance
 from api.schemas.workout import (
     ActivityDetailOut,
     ActivityLogIn,
@@ -42,7 +42,7 @@ from api.schemas.workout import (
     WorkoutStart,
     WorkoutSummary,
 )
-from api.serializers import dumbbell_seed_weight, to_exercise_brief
+from api.serializers import dumbbell_seed_weight, to_exercise_brief, to_performance
 from api.services.activity_templates import ACTIVITY_TEMPLATES
 from api.services.ailments import exercise_notes_with_gate, open_ailment_flags
 from api.services.coach.ailment_gate import blocking_flags, relevant_ailment_flags
@@ -99,22 +99,7 @@ def _last_performance(
     ).all()
     for se in candidates:
         if se.sets:
-            return ExercisePerformance(
-                session_id=se.session_id,
-                session_name=se.session.name,
-                date=se.session.started_at,
-                sets=[
-                    PerformedSet(
-                        set_number=s.set_number,
-                        reps=s.reps,
-                        weight=s.weight,
-                        rpe=s.rpe,
-                        duration_seconds=s.duration_seconds,
-                        is_warmup=s.is_warmup,
-                    )
-                    for s in se.sets
-                ],
-            )
+            return to_performance(se)
     return None
 
 

@@ -37,26 +37,6 @@ MOBILITY = "mobility"
 CARDIO = "cardio"
 OTHER = "other"
 
-MOVEMENT_PATTERNS = [
-    SQUAT,
-    HINGE,
-    LUNGE,
-    CARRY,
-    VERTICAL_PUSH,
-    HORIZONTAL_PUSH,
-    VERTICAL_PULL,
-    HORIZONTAL_PULL,
-    ROTATION,
-    CORE,
-    ISOLATION,
-    PLYOMETRIC,
-    STATIC_HOLD,
-    OLYMPIC,
-    MOBILITY,
-    CARDIO,
-    OTHER,
-]
-
 # Checked in order; first match wins. Multi-word/specific phrases are listed
 # ahead of generic single-word catches (e.g. "hip raise" before bare "raise")
 # so the specific case isn't shadowed by the generic one.

@@ -28,7 +28,6 @@ _DAY_ALIASES.update({name[:3]: name for name in _DAY_NAMES})
 # --------------------------------------------------------------------------- #
 # Declarative spec (the coach's forced tool-use output)
 # --------------------------------------------------------------------------- #
-ProgressionMode = str  # 'linear' | 'step' | 'constant' | 'percent_of_start'
 
 
 class ProgressionCurve(BaseModel):
