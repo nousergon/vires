@@ -24,6 +24,7 @@ api/services/coach/prompts/coach_system.txt
 *.sqlite3
 *.npz
 data/exercises.npz
+data/coach_cost.jsonl
 .fastembed_cache/
 
 # Node / web build
