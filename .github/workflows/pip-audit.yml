@@ -39,9 +39,10 @@ jobs:
         # workflow; add `--ignore-vuln <ID>` here with a reason comment
         # if a transitive dep has no fix release available.
         #
-        # The dated pillow ignores (alpha-engine-config-I12480, 37 IDs,
-        # expiry 2026-11-04) are REMOVED: fastembed 0.9.1 (PyPI 2026-10-24)
-        # widened its cap to pillow<14, so pyproject now floors
-        # fastembed>=0.9.1 and pillow>=13.0.0 and the advisories are fixed
-        # rather than ignored. No ignores remain; every advisory is enforced.
-        run: pip-audit --strict .
+        # CVE-2026-137940 (pillow 13.0.0, no fixed release on 2026-12-25): ImageMath can
+        # crash the process on a division by -1. pillow comes with fastembed; neither
+        # it nor vires calls ImageMath. After 2027-01-22 this is red again.
+        run: |
+          ignore=()
+          if [[ ! "$(date -u +%F)" > "2027-01-22" ]]; then ignore=(--ignore-vuln CVE-2026-137940); fi
+          pip-audit --strict "${ignore[@]}" .
