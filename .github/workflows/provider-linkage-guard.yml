@@ -2,9 +2,7 @@ name: Provider direct-linkage guard
 
 # Reusable-workflow caller: see the header comment in nousergon/nousergon-lib's
 # own provider-linkage-guard.yml for the full rationale. Wired here by the
-# fleet coverage rollout (alpha-engine-config-I9295). The legacy
-# openrouter-guard.yml sees one vendor; this one sees every vendor, which is
-# why vires' live STT linkage (vires-ops-I82) was invisible to CI until now.
+# fleet coverage rollout.
 # Pre-cleared matches: .provider-linkage-allowlist.yaml.
 
 on:
