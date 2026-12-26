@@ -1,0 +1,82 @@
+name: Release
+
+# Publishes the wheel and host lock that ci.yml built and tested at a main commit, with the manifest
+# binding both, as the immutable GitHub release for that version (nousergon_lib.release_channel). A
+# host installs a release by its version and the SHA-256 of its lock. Names come from the channel's
+# metadata (pyproject.toml).
+#
+# The published release is the record: a re-run never rebuilds it or compares a candidate with it.
+# `publish` runs when ci.yml finishes green on a push to main. `reconcile` runs daily and verifies the
+# release of the newest main commit older than 2 h, so a publish that never ran turns this workflow
+# red. `gh workflow disable release.yml` stops both; hosts keep the release they have.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    # Two runs that publish the same commit wait for each other; different commits have different
+    # versions, so different tags.
+    concurrency:
+      group: release-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Download the tested candidate and publish or verify its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          python -m venv --upgrade-deps "$RUNNER_TEMP/channel"
+          "$RUNNER_TEMP/channel/bin/pip" install --quiet --group release
+          channel="$RUNNER_TEMP/channel/bin/nousergon-release-channel"
+          artifact=$("$channel" metadata | jq -r .ci_artifact)
+          gh run download "$CI_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir candidate
+          "$channel" publish "$GITHUB_REPOSITORY" "$SHA" candidate
+
+  reconcile:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Verify the release of the newest main tip older than 2 h
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m venv --upgrade-deps "$RUNNER_TEMP/channel"
+          "$RUNNER_TEMP/channel/bin/pip" install --quiet --group release
+          "$RUNNER_TEMP/channel/bin/nousergon-release-channel" reconcile "$GITHUB_REPOSITORY"

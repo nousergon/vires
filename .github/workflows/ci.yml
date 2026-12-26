@@ -28,6 +28,16 @@ jobs:
       - name: Sync dependencies
         run: uv sync
 
+      # krepis scans every model request with it and refuses to send one without it.
+      - name: Install gitleaks
+        env:
+          VERSION: "8.30.1"
+          SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+
       - name: Lint
         run: uv run ruff check .
 
@@ -83,6 +93,91 @@ jobs:
       - name: Typecheck + build
         if: steps.guard.outputs.present == 'true'
         run: npm run build
+
+  # The release candidate: the app with its built PWA and its migrations in one wheel, and the lock
+  # of everything a host installs, from uv.lock. A host installs the lock with `pip install --no-deps
+  # --require-hashes` (nousergon_lib.host_release), so it must hold every dependency and then this
+  # wheel at its release URL. The complete lock is installed here the same way, with only the wheel's
+  # URL pointed at the local build. On main, release.yml publishes these files.
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: the wheel's version counts the commits since its first anchor.
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"  # the host's
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+      - name: Build the PWA
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Build the wheel, export the host lock and install the lock hash-checked
+        id: candidate
+        run: |
+          set -euo pipefail
+          python -m venv --upgrade-deps "$RUNNER_TEMP/channel"
+          bin="$RUNNER_TEMP/channel/bin"
+          "$bin/pip" install --quiet --group release-build
+          meta=$("$bin/nousergon-release-channel" metadata)
+          lock=$(jq -r .host_lock <<< "$meta")
+          requirement=$(jq -r .requirement <<< "$meta")
+          "$bin/nousergon-release-channel" ensure-version-anchor
+          "$bin/hatchling" version "$("$bin/python" -m setuptools_scm)"
+          cp -r web/dist api/web
+          "$bin/python" -m pip wheel --quiet --no-deps --wheel-dir candidate .
+          "$bin/uv" export --quiet --frozen --no-dev --extra host --no-emit-project --no-header -o candidate/host-deps.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          view=$("$bin/nousergon-release-channel" record candidate "$GITHUB_SHA")
+          wheel=$(jq -r .wheel <<< "$view")
+          url=$(jq -r .wheel_url <<< "$view")
+          test "$url" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$(jq -r .tag <<< "$view")/$wheel"
+          test "$(grep -cF "$requirement @ $url " "candidate/$lock")" = 1
+          locked=$(< "candidate/$lock")
+          printf '%s\n' "${locked/"$requirement @ $url "/"$requirement @ file://$PWD/candidate/$wheel "}" > "$RUNNER_TEMP/smoke.lock"
+          python -m venv "$RUNNER_TEMP/host"
+          "$RUNNER_TEMP/host/bin/pip" install --quiet --no-deps --require-hashes -r "$RUNNER_TEMP/smoke.lock"
+          "$RUNNER_TEMP/host/bin/pip" check
+          {
+            echo "artifact=$(jq -r .ci_artifact <<< "$meta")"
+            echo "manifest=$(jq -r .manifest <<< "$meta")"
+            echo "lock=$lock"
+            echo "wheel=$wheel"
+            echo "version=$(jq -r .version <<< "$view")"
+          } >> "$GITHUB_OUTPUT"
+      # The tests above run in the checkout, so only this finds a file that the wheel leaves out.
+      - name: Start the installed release from an empty folder
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/host/bin"
+          cd "$(mktemp -d)"
+          package=$("$bin/python" -c 'import api, os; print(os.path.dirname(api.__file__))')
+          export VIRES_WEB_DIST_DIR="$package/web"
+          "$bin/alembic" -c "$package/migrations/alembic.ini" upgrade head
+          "$bin/python" -m api.db.seed
+          "$bin/uvicorn" api.main:app --port 8530 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8530/health | jq -e --arg v "$VERSION" '.version == $v'
+          curl -fsS http://127.0.0.1:8530/app/version | jq -e '.buildId != "unknown"'
+          curl -fsS http://127.0.0.1:8530/app/ | grep -q '<div id="root">'
+          kill %1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: ${{ steps.candidate.outputs.artifact }}
+          overwrite: true # A second attempt of this job. One that re-runs only other jobs keeps the first's.
+          path: |
+            candidate/${{ steps.candidate.outputs.wheel }}
+            candidate/${{ steps.candidate.outputs.manifest }}
+            candidate/${{ steps.candidate.outputs.lock }}
+          if-no-files-found: error
 
   # Self-hosted coverage badges: generate SVGs from the coverage reports and
   # commit them to the `badges` branch (served via raw.githubusercontent in the
