@@ -39,11 +39,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # The deployer that a host installs a release with; github-app is for a private configuration repository.
-host = ["nousergon-lib[github-app]==0.124.305"]
+host = ["nousergon-lib[github-app]==0.124.520"]
 
 [dependency-groups]
 # The one home of the release channel's pin; ci.yml and release.yml install these groups.
-release = ["nousergon-lib==0.124.305"]
+release = ["nousergon-lib==0.124.520"]
 release-build = [{include-group = "release"}, "hatchling==1.33.0", "setuptools-scm>=9.2,<10", "uv==0.13.17"]
 dev = [
     "pytest>=8.0",

@@ -1152,7 +1152,7 @@ wheels = [
 
 [[package]]
 name = "krepis"
-version = "0.59.193"
+version = "0.59.375"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -1160,9 +1160,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/be/dc/f24a6a78f31281bc1837162faa188d00d88fb00cea56dbc691be3e9f27c6/krepis-0.59.193.tar.gz", hash = "sha256:c1b871f4047dced7eabbe1753344b5285681557101c238a5a4d63012fcbc0d40", size = 1189855, upload-time = "2026-12-23T04:26:45.017Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fe/3e/9c78176ae4cf2beaefed28d0698dea5a879114662ee07484760f449b93ff/krepis-0.59.375.tar.gz", hash = "sha256:3567a591cac1144aba32d0b2546b1a0fee5a557bed5a73db13b34dc89b4f88e7", size = 1473423, upload-time = "2026-12-28T17:08:07.446Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/4a/8d467636c69601f1d0687e8f4bbd6db4884b44c9fc524f20ca71b13a1e63/krepis-0.59.193-py3-none-any.whl", hash = "sha256:9b69b0f23a18254a83df326849ceaefd1fdda1943981329153232afc13593e5f", size = 758783, upload-time = "2026-12-23T04:26:42.903Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/19/054197a6e8e7ba18d348a795d6230a425dbbdd9c1f2eca22bb18b93a0499/krepis-0.59.375-py3-none-any.whl", hash = "sha256:5f267334bc29d9b1e69b0f87a1a1493e2a36b96692e150f2ce8a6f52af36deee", size = 696349, upload-time = "2026-12-28T17:08:05.35Z" },
 ]
 
 [package.optional-dependencies]
@@ -1548,7 +1548,7 @@ wheels = [
 
 [[package]]
 name = "nousergon-lib"
-version = "0.124.305"
+version = "0.124.520"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -1559,9 +1559,9 @@ dependencies = [
     { name = "requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8c/43/84f3bf994fec64462225c15deb3242a7f8069aae2d72dad0c3f1ea0c6e06/nousergon_lib-0.124.305.tar.gz", hash = "sha256:a7281a3da830e5b71b190481d08b82599942214ca3b389e53c278e54ff63ab4d", size = 1605298, upload-time = "2026-12-23T03:43:14.037Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/96/66/9d2f15b424634f85aa3249b430538c96eeddec5d497cffcb4836a82988be/nousergon_lib-0.124.520.tar.gz", hash = "sha256:6f7c5cd2a1cc387565d5b46dcc4669e64bf4b5d0a823f6f37f04c39f29f04109", size = 2348883, upload-time = "2026-12-28T14:04:04.722Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/29/cbf9ab0c71859794ab68a451091f86776821fce36535d90f5bcaec44e9b5/nousergon_lib-0.124.305-py3-none-any.whl", hash = "sha256:36d313b25a921b335f00706e8dce4754aecd95f51d4dfcfb406e45dea8b59e43", size = 1064743, upload-time = "2026-12-23T03:43:12.182Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/3f/08f33e85576c7508cc5cfd0541717321a528f09b31f48501fa400b7874ab/nousergon_lib-0.124.520-py3-none-any.whl", hash = "sha256:da08d15b76ce927118828359c7d49aac0b1e73857c0bf4e97192c036b9b19d1a", size = 1249341, upload-time = "2026-12-28T14:04:02.908Z" },
 ]
 
 [package.optional-dependencies]
@@ -2913,7 +2913,7 @@ requires-dist = [
     { name = "fastembed", specifier = ">=0.9.1" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "krepis", extras = ["openai"], specifier = ">=0.59.14" },
-    { name = "nousergon-lib", extras = ["github-app"], marker = "extra == 'host'", specifier = "==0.124.305" },
+    { name = "nousergon-lib", extras = ["github-app"], marker = "extra == 'host'", specifier = "==0.124.520" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.7" },
@@ -2932,10 +2932,10 @@ dev = [
     { name = "pytest-cov", specifier = ">=5" },
     { name = "ruff", specifier = ">=0.16.3" },
 ]
-release = [{ name = "nousergon-lib", specifier = "==0.124.305" }]
+release = [{ name = "nousergon-lib", specifier = "==0.124.520" }]
 release-build = [
     { name = "hatchling", specifier = "==1.33.0" },
-    { name = "nousergon-lib", specifier = "==0.124.305" },
+    { name = "nousergon-lib", specifier = "==0.124.520" },
     { name = "setuptools-scm", specifier = ">=9.2,<10" },
     { name = "uv", specifier = "==0.13.17" },
 ]
