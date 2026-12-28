@@ -15,7 +15,7 @@ from api.services.reschedule import (
     plan_reschedule_moves,
 )
 
-TODAY = date(2026, 7, 3)  # a Friday, matching Brian's actual scenario
+TODAY = date(2026, 7, 3)  # a Friday
 
 
 def _pw(id: int, scheduled_date: date, *, program: Program | None = None) -> PlannedWorkout:
@@ -101,7 +101,7 @@ def test_ties_broken_by_id():
 
 
 # --------------------------------------------------------------------------- #
-# hard-event buffer (Brian's own examples)
+# hard-event buffer
 # --------------------------------------------------------------------------- #
 def test_hard_event_day_and_neighbors_never_valid():
     hike_day = TODAY + timedelta(days=2)
@@ -150,7 +150,7 @@ def test_hard_event_disqualifies_an_otherwise_open_day_end_to_end():
 # already-fixed one is what's worth avoiding)
 # --------------------------------------------------------------------------- #
 def test_prefers_a_later_day_over_one_landing_right_before_a_planned_workout():
-    # Mirrors Brian's Saturday-vs-Sunday example: today (Friday) already has
+    # A Saturday-vs-Sunday example: today (Friday) already has
     # its own workout, and Monday (today+3) already has a workout too, so
     # Sunday (today+2, immediately before Monday) is soft-penalized in favor
     # of Saturday (today+1) even though Sunday is hard-valid too.

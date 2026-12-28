@@ -4,7 +4,7 @@ import { getIdentityToken } from './identityToken'
 
 // No shared-identity token by default — requests ride the legacy cookie path
 // with bare JSON headers. Individual tests flip the mock to assert the
-// Authorization header attaches (vires-ops#60).
+// Authorization header attaches.
 vi.mock('./identityToken', () => ({
   getIdentityToken: vi.fn().mockResolvedValue(null),
   clearIdentityToken: vi.fn(),

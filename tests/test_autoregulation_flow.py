@@ -1,5 +1,5 @@
 """End-to-end autoregulation: finishing a planned session adjusts the next
-planned occurrences of each exercise (deterministic micro loop, vires-ops#17).
+planned occurrences of each exercise (deterministic micro loop).
 
 Program dates are far-future so "upcoming" holds regardless of test run date.
 """

@@ -8,7 +8,7 @@ Uses ``defusedxml`` rather than stdlib ``xml.etree.ElementTree`` directly:
 uploaded GPX is untrusted input, and stdlib's parser resolves DTD-declared
 entities by default — a hostile file can trigger unbounded entity expansion
 ("billion laughs") or reference external/system entities. ``defusedxml``
-rejects DOCTYPEs/entities outright instead (config-I2632).
+rejects DOCTYPEs/entities outright instead.
 """
 
 from __future__ import annotations

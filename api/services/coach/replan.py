@@ -5,7 +5,7 @@ The *micro* loop (``autoregulate``) silently nudges loads every workout. This
 stale — missed sessions, the plan running out, the objective passing or
 changing, an ailment flaring up — and, when one fires, the coach **proposes** a
 re-plan the user must confirm (never silent; reuses the existing modify→PUT
-cutover). See vires-ops#9, vires-ops#50.
+cutover).
 
 Detection is deterministic and fed entirely by in-app data we already own.
 ``evaluate_triggers`` is pure (no DB) so it is unit-testable; ``detect_triggers``

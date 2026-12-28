@@ -51,7 +51,7 @@ def _ctx() -> MaterializeContext:
 
 
 def _spec() -> ProgramSpec:
-    # Brian's canonical example: 2 routines, 1x/week, 8 weeks, reps 10->4,
+    # The canonical example: 2 routines, 1x/week, 8 weeks, reps 10->4,
     # weight ramps as % of start, deload week 4.
     return ProgramSpec(
         name="8-Week Block",
@@ -439,9 +439,7 @@ def test_weekday_rejects_unknown():
 
 # --------------------------------------------------------------------------- #
 # _resolve_spec / _default_spec / _reject_non_router_override
-# (alpha-engine-config-I6367, -I9092, and Brian's 2026-08-29 ruling: direct
-# Anthropic is retired fleet-wide and every LLM call funnels through the
-# krepis router, no other parallel setups). The coach's flip surface
+# Every LLM call goes through the krepis router. The coach's flip surface
 # (VIRES_COACH_LLM env / /vires/llm/coach SSM, 60s TTL) must never resolve to
 # a live direct-provider linkage — anthropic, openrouter, or any other name —
 # however the value is spelled; only the router edge itself

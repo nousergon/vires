@@ -14,7 +14,7 @@ who don't care about the load estimate shouldn't be forced to enter one. See
 IMPORTANT — this revision id is freshly generated (``secrets.token_hex(6)``),
 not copy-pasted from another revision. A copy-pasted placeholder id on this
 exact ruck/calendar migration pair caused a two-head production outage on
-2026-07-01 (vires-ops#39, ~2hr of failed deploys — see
+2026-07-01 (~2hr of failed deploys — see
 ``tests/test_alembic_migrations.py``). Do not reuse this id or its pattern
 for a future revision.
 """

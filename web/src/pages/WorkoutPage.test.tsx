@@ -61,7 +61,7 @@ describe('WorkoutPage — StartView (no active workout)', () => {
     expect(screen.getByPlaceholderText('e.g. Ultimate frisbee')).toBeInTheDocument()
   })
 
-  // vires-ops#58: the Train tab's ad-hoc/template start used to skip the
+  // the Train tab's ad-hoc/template start used to skip the
   // same-day ailment check-in gate entirely (only PlanPage's planned-start
   // path had it).
   it('gates an empty-workout start on a pending ailment check-in', async () => {
@@ -125,7 +125,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('shows a retry/clear error state (not an infinite spinner) on a non-404 failure', async () => {
     // A transient/server error settles the query with no data and no automatic
     // retry beyond the built-in 2 — without an explicit error branch this used
-    // to render <Spinner/> forever (the "wheel of death" bug, vires-ops#40).
+    // to render <Spinner/> forever (the "wheel of death" bug).
     vi.spyOn(api, 'getWorkout').mockRejectedValue(new Error('500: internal error'))
     renderWithProviders(<WorkoutPage />)
     // The query's own retry (2 retries, default backoff) runs before settling.
@@ -150,7 +150,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const log = vi.spyOn(api, 'logSet').mockResolvedValue(makeSet({ id: 1001 }))
     renderWithProviders(<WorkoutPage />)
     fireEvent.click(await screen.findByText('+ Add set'))
-    // Set creation now goes through the offline-first path (vires-ops#48): when
+    // Set creation now goes through the offline-first path: when
     // online it POSTs immediately, but carries a client-generated UUID for
     // idempotent replay, so the body includes a non-deterministic client_uuid.
     await waitFor(() =>

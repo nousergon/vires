@@ -47,7 +47,7 @@ Out of scope:
 ## Hardening recommendations for self-hosters
 
 - Keep any `.env` at `600` and never commit it; prefer SSM SecureStrings for any non-local
-  deploy (see `infrastructure/`).
+  deploy.
 - Run Alembic migrations before serving traffic on a schema change — never hand-edit the
   SQLite file.
 - Set provider-side spend limits on the coach path's router key.

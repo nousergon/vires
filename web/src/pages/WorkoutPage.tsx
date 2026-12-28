@@ -122,7 +122,7 @@ function StartView({ onStarted }: { onStarted: (id: number) => void }) {
     onError: (e) => reportWriteFailure('start a workout', e),
   })
   const [activityOpen, setActivityOpen] = useState(false)
-  // Same-day ailment check-in gate (vires-ops#58) — mirrors PlanPage's planned-
+  // Same-day ailment check-in gate — mirrors PlanPage's planned-
   // start gate so ad-hoc/template starts from the default Train tab ask too.
   const [checkInGate, setCheckInGate] = useState<{
     pending: PendingAilmentCheckIn[]
@@ -705,7 +705,7 @@ function ExerciseBlock({
     body.weight = showWeight ? (ghost?.weight ?? se.target_weight ?? null) : 0
     if (showReps) body.reps = ghost?.reps ?? se.target_reps ?? null
     if (showTimer) body.duration_seconds = holdSecs
-    // Offline-first (vires-ops#48): POSTs immediately when online, otherwise
+    // Offline-first: POSTs immediately when online, otherwise
     // queues the write in IndexedDB (keyed by a client UUID) and registers a
     // background-sync tag so the SW replays it on reconnect. Never throws on a
     // network failure — the set is durably queued instead of lost.

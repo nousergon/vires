@@ -8,17 +8,10 @@ ever sees, and may only reference, the user's real template/exercise ids. It
 proposes a declarative spec (schedule + curves); the deterministic
 materializer does the arithmetic.
 
-Routing (2026-08-29 migration, vires-ops-I<N>): every call funnels through
-the krepis router — mirrors ``flow_doctor.core.router.resolve_router_edge``
-and ``metron_ext.advisor.llm`` (the fleet's two reference patterns for this
-class; see ``model-router-policy.md`` §5). Direct-Anthropic is retired fleet-
-wide by Brian's 2026-08-29 ruling ("we shouldn't be using the anthropic api
-at all") — the prior code default (``ModelSpec("anthropic", ...)``) and the
-narrower ``_reject_direct_openrouter`` guard from alpha-engine-config-I9092
-are both superseded by :func:`_default_spec` (router-group-derived, fail-
-closed off any non-compelled route) and :func:`_reject_non_router_override`
-(an operator override may only pin the model the router edge itself serves,
-never address a provider directly).
+Routing: every call goes through the krepis router. :func:`_default_spec` takes the
+router group's model and fails closed off any other route, and
+:func:`_reject_non_router_override` lets an operator pin only a model that the router
+edge itself serves, never a provider.
 """
 
 from __future__ import annotations
@@ -41,18 +34,13 @@ logger = logging.getLogger(__name__)
 
 TOOL_NAME = "emit_program_spec"
 
-# Join key for cost attribution and SFT capture — registered as `vires-coach`
-# in alpha-engine-config's LLM_CALLSITE_REGISTRY.yaml. krepis >=0.32 requires
+# Join key for cost attribution and SFT capture. krepis >=0.32 requires
 # a non-empty callsite_id on every LLMClient; this call site is the one place
 # the coach constructs a client.
 CALLSITE_ID = "vires-coach"
 
 # krepis router model_group this call site asks for — a CAPABILITY TIER, never
-# a model id or provider (principle 8, substitutability). Matches the
-# LLM_CALLSITE_REGISTRY.yaml `model_group: low` row already on file for
-# `vires-coach`; that row's `provider`/`model` fields still name the retired
-# `anthropic`/`claude-haiku-4-5` default and need an alpha-engine-config
-# update to match (out of scope for this repo — flagged, not edited here).
+# a model id or provider.
 ROUTER_GROUP = "low"
 
 # The system prompt is loaded at call time — tuned-private if hydrated onto the
@@ -69,8 +57,7 @@ class CoachRouterUnresolvable(RuntimeError):
     """The krepis router could not resolve ``ROUTER_GROUP`` to a callable
     endpoint on a compelled route.
 
-    A distinct type (mirrors ``flow_doctor.core.router.RouterUnresolvable``
-    and ``model-router-policy`` R20) so callers never mistake "the router
+    A distinct type, so callers never mistake "the router
     could not be reached" for "the router was reached and declined" — this
     always means the LLM call did not happen at all. Caught and re-raised as
     :class:`CoachUnavailable` at the one call site that constructs a client,
@@ -384,15 +371,8 @@ def _default_spec():
     paths — ``litellm_proxy`` (the authenticated router edge) or
     ``egress_proxy`` (its registry-derived, DLP-scanned degraded fallback).
 
-    Mirrors ``flow_doctor.core.router.resolve_router_edge`` /
-    ``COMPELLED_ROUTES`` and ``model-router-policy.md`` §5 — the fleet's
-    reference pattern for this class. Never falls back to a direct provider
-    chosen by krepis's own internal fallback, and never constructs a bare
-    ``ModelSpec("anthropic", ...)`` — the pre-adapter default this supersedes
-    (Brian ruling 2026-08-29: direct Anthropic API retired fleet-wide,
-    "we shouldn't be using the anthropic api at all"; "the entire nous ergon
-    system should now be running through the krepis router ... no other
-    parallel setups").
+    Never falls back to a direct provider chosen by krepis's own internal
+    fallback.
     """
     from krepis.router import resolve_group_spec
 
@@ -409,7 +389,7 @@ def _default_spec():
             f"router group {ROUTER_GROUP!r} resolved to route {resolved_route!r} "
             f"(provider={getattr(spec, 'provider', None)!r}), which is not a "
             f"compelled path — refusing a direct-provider call chosen by "
-            f"krepis's own fallback (model-router-policy.md §5). Compelled "
+            f"krepis's own fallback. Compelled "
             f"routes: {sorted(_COMPELLED_ROUTES)}"
         )
     return spec
@@ -425,13 +405,8 @@ def _reject_non_router_override(spec, source: str) -> None:  # noqa: ANN001
     available; only ``ROUTER_EDGE_PROVIDER`` ("litellm_proxy") is verifiably
     compelled from that signal alone — a bare ``"anthropic:..."`` or
     ``"openrouter:..."`` value would construct an ``LLMClient`` that talks to
-    that provider's endpoint directly, exactly the parallel setup Brian's
-    2026-08-29 ruling forbids ("no other parallel setups ... it should all
-    funnel through the krepis router").
+    that provider's endpoint directly, past the router.
 
-    Supersedes the narrower ``_reject_direct_openrouter`` this replaced
-    (alpha-engine-config-I9092 / #6367 are subsumed: neither ``openrouter``
-    nor ``anthropic`` may be named directly here any more, only the edge).
     Raising rather than silently rerouting is deliberate — fail-loud, per the
     repo's rules: an operator who set that value wanted a specific model, and
     quietly serving a different one is worse than a loud 503.
@@ -441,8 +416,8 @@ def _reject_non_router_override(spec, source: str) -> None:  # noqa: ANN001
     if getattr(spec, "provider", None) != ROUTER_EDGE_PROVIDER:
         raise CoachUnavailable(
             f"AI coach model config refused: {source} names provider "
-            f"{getattr(spec, 'provider', None)!r} directly. Per Brian's "
-            f"2026-08-29 ruling, every LLM call funnels through the krepis "
+            f"{getattr(spec, 'provider', None)!r} directly. "
+            f"Every LLM call goes through the krepis "
             f"router — an override may only pin the model the router edge "
             f"itself serves (provider: {ROUTER_EDGE_PROVIDER!r}), never "
             f"address a provider directly. Clear the override to use the "

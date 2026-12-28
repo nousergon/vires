@@ -33,7 +33,7 @@ its own column.
 
 IMPORTANT — this revision id is freshly generated (``secrets.token_hex(6)``),
 not copy-pasted. A copy-pasted placeholder id caused a two-head production
-outage on 2026-07-01 (vires-ops#39, see ``a7ad5d99b363`` and
+outage on 2026-07-01 (see ``a7ad5d99b363`` and
 ``tests/test_alembic_migrations.py``). Do not reuse this id or its pattern
 for a future revision.
 """

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// Build-id for the SW-independent staleness check (vires-ops#59). CI passes the
+// Build-id for the SW-independent staleness check. CI passes the
 // deploy SHA as VITE_BUILD_ID; otherwise fall back to the current git short SHA
 // (in CI the checkout is already at the deploy commit, so this alone is correct
 // without touching the workflow), then to 'dev' when git is unavailable. Baked
@@ -50,7 +50,7 @@ export default defineConfig({
   // domain root — a Cloudflare Worker route proxies /app* to this app's origin).
   base: '/app/',
   define: {
-    // Bundle's own build-id, compared against /version at runtime (vires-ops#59).
+    // Bundle's own build-id, compared against /version at runtime.
     __BUILD_ID__: JSON.stringify(BUILD_ID),
   },
   plugins: [
@@ -93,7 +93,7 @@ export default defineConfig({
         // sync drainer onto the generated SW (keeps the offline precache;
         // avoids an injectManifest migration). sync-sw.js handles the
         // Background-Sync 'sync' event for the queued-writes replay
-        // (vires-ops#48) — independent of push.
+        // — independent of push.
         importScripts: ['/app/push-sw.js', '/app/sync-sw.js'],
         // App shell offline; API GETs cached network-first so history is
         // viewable offline (writes still need connectivity — MVP).
@@ -101,7 +101,7 @@ export default defineConfig({
         // to real 200s — without it Workbox caches ANY response (404s, 500s,
         // opaque errors) verbatim, so a transient backend error gets served
         // back as the "offline fallback" indefinitely even after the API
-        // recovers (vires-ops#40). generateSW mode only accepts this via the
+        // recovers. generateSW mode only accepts this via the
         // declarative shorthand, not a constructed CacheableResponsePlugin.
         runtimeCaching: [
           {

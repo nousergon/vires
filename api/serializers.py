@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from api.db.models import Exercise, PlannedWorkout, Program
-from api.schemas.exercise import ExerciseBrief, ExerciseOut
+from api.db.models import Exercise, PlannedWorkout, Program, SessionExercise
+from api.schemas.exercise import ExerciseBrief, ExerciseOut, ExercisePerformance, PerformedSet
 from api.schemas.plan import (
     PlannedExerciseOut,
     PlannedWorkoutOut,
@@ -104,4 +104,23 @@ def to_program_out(program: Program) -> ProgramOut:
         status=program.status,
         created_at=program.created_at,
         planned_workouts=[to_planned_workout_out(pw) for pw in program.planned_workouts],
+    )
+
+
+def to_performance(se: SessionExercise) -> ExercisePerformance:
+    return ExercisePerformance(
+        session_id=se.session_id,
+        session_name=se.session.name,
+        date=se.session.started_at,
+        sets=[
+            PerformedSet(
+                set_number=s.set_number,
+                reps=s.reps,
+                weight=s.weight,
+                rpe=s.rpe,
+                duration_seconds=s.duration_seconds,
+                is_warmup=s.is_warmup,
+            )
+            for s in se.sets
+        ],
     )

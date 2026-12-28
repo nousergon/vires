@@ -1,4 +1,4 @@
-"""The /version endpoint — the SW-independent staleness signal (vires-ops#59)."""
+"""The /version endpoint — the SW-independent staleness signal."""
 
 from __future__ import annotations
 

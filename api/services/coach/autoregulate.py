@@ -5,7 +5,7 @@ the athlete actually did against the prescription and nudge the load of the next
 few planned occurrences of each exercise. No LLM: this is the same double-
 progression arithmetic the materializer already trusts, so it is reproducible
 and unit-testable. The *macro* loop (event-triggered LLM re-plan, propose-and-
-confirm) is separate — see vires-ops#9.
+confirm) is separate —
 
 Rule (per exercise, double progression):
 - **progress** (+1 plate step): completed every prescribed set at or above the
@@ -122,7 +122,7 @@ def assess_exercise(perf: ExercisePerformance, weight_unit: str) -> Adjustment:
 
 
 # --------------------------------------------------------------------------- #
-# Applied result (returned for logging / the future audit log — vires-ops#18)
+# Applied result (returned for logging / the future audit log)
 # --------------------------------------------------------------------------- #
 @dataclass
 class AppliedAdjustment:

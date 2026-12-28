@@ -1,10 +1,10 @@
-// Terms-clean automatic ruck capture (vires-ops#37).
+// Terms-clean automatic ruck capture.
 //
 // Reads completed hike/walk workouts from the *phone's own* health store
 // (Apple HealthKit / Android Health Connect) via a Capacitor native plugin.
 // Because it is the user's own on-device data there is no third-party API,
 // no AI-use prohibition (unblocks coach load-accounting), and no display
-// restriction — the reason this replaces the Strava path (vires-ops#36).
+// restriction — the reason this replaces the Strava path.
 //
 // This module is the TypeScript SEAM only: the interface, the SI normalizer,
 // and the platform-selecting factory. The native plugin implementations live

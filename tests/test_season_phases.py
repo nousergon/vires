@@ -1,7 +1,5 @@
 """Phased season spec: the materializer expands consecutive objective blocks,
-attributes each workout, and leaves the inter-objective event gap empty.
-vires-ops#22.
-"""
+attributes each workout, and leaves the inter-objective event gap empty."""
 
 from __future__ import annotations
 

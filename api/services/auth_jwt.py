@@ -1,6 +1,6 @@
 """Bearer-JWT verification against the shared nousergon-auth identity service.
 
-vires-ops#60: Vires no longer owns login. The shared service
+Vires no longer owns login. The shared service
 (https://github.com/nousergon/nousergon-auth, deployed at
 ``settings.auth_base_url``) authenticates users and mints short-lived JWTs
 (better-auth ``jwt`` plugin: EdDSA/Ed25519, 15-minute expiry, payload

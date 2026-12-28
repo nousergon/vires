@@ -60,9 +60,3 @@ ACTIVITY_TEMPLATES: list[ActivityTemplateOut] = [
     )
     for key, label, regions, intensity, route_capable in _CATALOG
 ]
-
-_BY_KEY = {t.key: t for t in ACTIVITY_TEMPLATES}
-
-
-def get_activity_template(key: str) -> ActivityTemplateOut | None:
-    return _BY_KEY.get(key)

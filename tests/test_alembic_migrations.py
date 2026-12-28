@@ -1,10 +1,9 @@
 """Guards the migration chain shape — catches what broke every deploy for
-~2 hours on 2026-07-01 (vires-ops#39): two independently-authored revisions
+~2 hours on 2026-07-01: two independently-authored revisions
 (ruck_sessions, calendar_events) were scaffolded off the same parent with a
 copy-pasted placeholder revision id, producing two heads. `alembic upgrade
-head` then refuses to run ("Multiple head revisions are present"), and
-deploy-on-merge.sh's `alembic upgrade head || exit 1` runs before the service
-restart, so every deploy failed before ever touching the running process.
+head` then refuses to run ("Multiple head revisions are present"), so no host
+can install a release.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ def test_single_migration_head():
         "down_revision (or a revision id collides with another). Every "
         "revision id must be unique and the chain must resolve to exactly "
         "one head; `alembic merge heads` (or hand-editing one revision's "
-        "id + down_revision, as done for vires-ops#39) fixes a split."
+        "id + down_revision) fixes a split."
     )
 
 

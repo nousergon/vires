@@ -1,6 +1,6 @@
 // The coverage gate's *scope* is asserted here, not only its number.
 //
-// repository-baseline-policy.md §4.2 C5: the way a coverage gate stops being
+// The way a coverage gate stops being
 // honest is by narrowing what it measures rather than by lowering the
 // number — which reads as an improvement in every report. Measured on
 // symposion, removing one flag moved the reported figure from 34.76% to
@@ -35,7 +35,7 @@ const SRC_ROOT = join(WEB_ROOT, 'src')
 const CONFIG_TEXT = readFileSync(CONFIG_PATH, 'utf-8')
 
 // The floors may be RAISED here as coverage improves. Lowering any of them is
-// a policy amendment (repository-baseline-policy.md §4.2 C3), not a code
+// the owner's decision, not a code
 // change.
 const MINIMUM_THRESHOLDS = { statements: 70, branches: 65, functions: 63, lines: 72 }
 
@@ -95,8 +95,7 @@ describe('coverage measurement scope', () => {
       expect(
         value,
         `thresholds.${key}=${value} is below the ratchet ${floor}. A floor is ` +
-          'raised as coverage improves and never lowered to make a change pass ' +
-          '(repository-baseline-policy.md §4.2 C3).',
+          'raised as coverage improves and never lowered to make a change pass.',
       ).toBeGreaterThanOrEqual(floor)
     }
   })

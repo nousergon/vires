@@ -363,7 +363,7 @@ def _lower_body_routine(client, name: str = "Legs") -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Same-day ailment gate (vires-ops#50) — deterministic, rules-first: warns at
+# Same-day ailment gate — deterministic, rules-first: warns at
 # severity >=5 on a lower-body/knee episode, blocks outright at severity >=8.
 # --------------------------------------------------------------------------- #
 def test_starting_lower_body_workout_with_knee_severity_seven_surfaces_warning(client):
