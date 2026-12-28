@@ -20,6 +20,7 @@ from api.config import get_settings
 from api.routers import (
     ailments,
     auth,
+    calendar,
     coach,
     constraints,
     exercises,
@@ -53,7 +54,7 @@ app.add_middleware(
 # root belongs to the marketing/waitlist site).
 app.include_router(health.router)
 # Everything the browser reaches over the public domain — the SPA, its API, and
-# /version (an already-open PWA's own SW-independent staleness fetch, vires-ops#59)
+# /version (an already-open PWA's own SW-independent staleness fetch)
 # — lives under /app, matching the Worker route and the app's Vite `base`.
 app.include_router(version.router, prefix="/app")
 app.include_router(auth.router, prefix="/app/api")
@@ -62,6 +63,7 @@ app.include_router(templates.router, prefix="/app/api")
 app.include_router(workouts.router, prefix="/app/api")
 app.include_router(settings_router.router, prefix="/app/api")
 app.include_router(plan.router, prefix="/app/api")
+app.include_router(calendar.router, prefix="/app/api")
 app.include_router(coach.router, prefix="/app/api")
 app.include_router(objectives.router, prefix="/app/api")
 app.include_router(constraints.router, prefix="/app/api")

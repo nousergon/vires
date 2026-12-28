@@ -1,7 +1,7 @@
-// Durable, offline-first queue of pending set-log writes (vires-ops#48).
+// Durable, offline-first queue of pending set-log writes.
 //
-// DESIGN — append-wins with client-generated set UUIDs (the groomer's settled
-// ruling): every logged set is an immutable append keyed by a client-minted
+// DESIGN — append-wins with client-generated set UUIDs:
+// every logged set is an immutable append keyed by a client-minted
 // `crypto.randomUUID()`. While offline (or when an online POST fails) the write
 // is parked here in IndexedDB; on reconnect the service worker / online-event
 // fallback replays each entry, and the server dedupes on the UUID so a replay

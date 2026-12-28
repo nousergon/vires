@@ -29,8 +29,8 @@ function isNetworkFailure(e: unknown): boolean {
   return /failed to fetch|load failed|networkerror/i.test(err?.message ?? '')
 }
 
-// Passwordless sign-in against the shared nousergon-auth service
-// (vires-ops#60). One flow for new and returning users; the service's own
+// Passwordless sign-in against the shared nousergon-auth service.
+// One flow for new and returning users; the service's own
 // verify endpoint sets the cross-subdomain session cookie and redirects back
 // here — no local /auth/verify page.
 //

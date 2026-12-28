@@ -15,6 +15,7 @@ _TMP = tempfile.mkdtemp(prefix="vires-test-")
 os.environ["VIRES_DATABASE_URL"] = f"sqlite:///{_TMP}/test.db"
 os.environ["VIRES_VECTOR_STORE_PATH"] = f"{_TMP}/test.npz"
 os.environ["VIRES_NAME_VECTOR_STORE_PATH"] = f"{_TMP}/test_names.npz"
+os.environ["VIRES_COACH_COST_LOG_PATH"] = f"{_TMP}/coach_cost.jsonl"  # not the checkout's data/
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -1,4 +1,4 @@
-"""Deployed build-id endpoint (vires-ops#59).
+"""Deployed build-id endpoint.
 
 Reports the build-id (git SHA in CI, else the local short SHA) of the frontend
 bundle currently on disk — ``web/dist/version.json``, written by the Vite build.

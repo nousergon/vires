@@ -7,9 +7,8 @@ Create Date: 2026-07-17
 Adds ``exercises.movement_pattern`` (squat/hinge/horizontal_push/...) — see
 api.db.exercise_taxonomy. Schema-only, like the 1d821b911adb is_timed column:
 actual values are populated by ``backfill_movement_pattern`` in api/db/seed.py,
-which runs on every ``python -m api.db.seed`` invocation (including the
-idempotent post-migration step in infrastructure/deploy-on-merge.sh), so no
-separate manual backfill step is needed on deploy.
+which runs on every ``python -m api.db.seed`` invocation, so no separate
+backfill step is needed.
 """
 from typing import Sequence, Union
 

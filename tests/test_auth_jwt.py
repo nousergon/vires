@@ -1,4 +1,4 @@
-"""Shared-identity bearer-JWT path (vires-ops#60).
+"""Shared-identity bearer-JWT path.
 
 Uses `raw_client` (no current_identity override) so the real verification
 path runs end to end. Only the JWKS **fetch** is stubbed — signature checks
@@ -121,7 +121,7 @@ def test_jit_provisions_new_tenant_and_user(raw_client, db):
 
 def test_jit_provision_is_stable_across_requests(raw_client, db):
     """Second request with the same identity resolves to the SAME tenant —
-    the exact anti-"always mint new" contract that fixes vires-ops#57."""
+    the exact anti-"always mint new" contract that keeps a user's data."""
     from api.db.models import User
 
     tok = make_token("idu-stable", "stable@example.com")
@@ -165,7 +165,7 @@ def test_garbage_token_rejected(raw_client, db):
 
 def test_missing_bearer_is_401(raw_client, db):
     """No Authorization header at all (the sole auth path since the phase-2
-    cutover, vires-ops#60) is an outright 401 — there's no other path left
+    cutover) is an outright 401 — there's no other path left
     to fall back to."""
     assert raw_client.get("/app/api/auth/me").status_code == 401
 

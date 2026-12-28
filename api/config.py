@@ -42,15 +42,12 @@ class Settings(BaseSettings):
 
     # AI coach — funnels through the krepis router (api/services/coach/agent.py).
     # WHICH model serves the "low" router group is a registry decision, not a
-    # setting here (principle 8, substitutability). The operator flip surface
+    # setting here. The operator flip surface
     # is VIRES_COACH_LLM env → /vires/llm/coach SSM parameter (60s TTL — no
     # redeploy needed to flip) → the router-derived default; an override may
     # only pin the model the router edge itself serves (provider
     # "litellm_proxy"), never address a provider directly
-    # (api.services.coach.agent._reject_non_router_override — Brian's
-    # 2026-08-29 ruling retiring direct-Anthropic and requiring every call to
-    # funnel through the krepis router; supersedes the narrower
-    # _reject_direct_openrouter from alpha-engine-config-I9092). There is
+    # (api.services.coach.agent._reject_non_router_override). There is
     # deliberately no anthropic_api_key / openrouter_api_key setting here any
     # more — no credential store exists for a linkage that can never legally
     # be constructed. The router edge resolves its own credentials off its
@@ -92,7 +89,7 @@ class Settings(BaseSettings):
     # Where the built React app lives (served as static in production).
     web_dist_dir: str = "web/dist"
 
-    # Shared identity service (vires-ops#60) — nousergon-auth. Bearer JWTs it
+    # Shared identity service — nousergon-auth. Bearer JWTs it
     # mints are verified locally against its JWKS (see api.services.auth_jwt).
     # `iss` and `aud` both default to the service's base URL; auth_jwt_audience
     # is an override in case the deployed service ever pins a custom audience.

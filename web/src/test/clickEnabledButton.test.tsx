@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { clickEnabledButton } from './utils'
 
 /**
- * The guard has to be shown to FAIL, or it is not a guard (vires-ops#77).
+ * The guard has to be shown to FAIL, or it is not a guard.
  *
  * The defect `clickEnabledButton` exists to convert into a loud failure is that
  * `fireEvent.click` on a `disabled` button is a SILENT no-op — React does not

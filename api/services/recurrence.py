@@ -1,5 +1,5 @@
 """Server-side recurrence expansion for a recurring activity (formerly the
-athletic-calendar CalendarEvent, vires-ops#31 — merged into
+athletic-calendar CalendarEvent, merged into
 ``activity_details``, see ``api.db.models.ActivityDetail``).
 
 A ``recurrence='weekly'`` activity is stored as ONE row (the series, anchored

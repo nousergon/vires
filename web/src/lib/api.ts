@@ -11,7 +11,7 @@ const BASE = '/app/api'
 const AUTH_PROBE_PATH = '/auth/me'
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  // Shared-identity bearer (vires-ops#60) — the sole auth path since the
+  // Shared-identity bearer — the sole auth path since the
   // phase-2 cutover retired the legacy vires_session cookie.
   const token = await getIdentityToken()
   const res = await fetch(BASE + path, {
@@ -675,7 +675,7 @@ export const api = {
   // auth — sign-in and sign-out both live on the shared nousergon-auth
   // service now (see lib/authClient.ts); the only Vires-owned auth endpoint
   // left is the identity probe. The legacy magic-link/session/allowlist
-  // endpoints retired with the phase-2 destructive migration (vires-ops#60).
+  // endpoints retired with the phase-2 destructive migration.
   getMe: () => req<Me>('/auth/me'),
 
   // exercises

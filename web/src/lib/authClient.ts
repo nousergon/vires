@@ -1,4 +1,4 @@
-// Client for the shared nousergon-auth identity service (vires-ops#60).
+// Client for the shared nousergon-auth identity service.
 // Sign-in (magic link) happens against this cross-origin service; its session
 // cookie is set on the parent domain (.nousergon.ai) so it rides along to
 // every product host. `credentials: 'include'` is required for that cookie to

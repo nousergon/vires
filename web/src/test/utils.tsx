@@ -20,7 +20,7 @@ import type {
 /**
  * Click a button by its accessible name, after waiting for it to be ENABLED.
  *
- * Why this exists (vires-ops#77). `fireEvent.click` on a `disabled` button is a
+ * Why this exists. `fireEvent.click` on a `disabled` button is a
  * SILENT no-op: React does not fire `onClick`, nothing throws, and the
  * assertion that follows fails as "the handler was never called" — which reads
  * as a product defect rather than a test that acted too early. That is exactly
@@ -38,8 +38,7 @@ import type {
  *    failing later as an uncalled mock.
  *
  * Prefer this over `fireEvent.click(screen.getByText(...))` anywhere the target
- * is a button whose `disabled` is computed. Sweep of the remaining call sites
- * is tracked on vires-ops#77.
+ * is a button whose `disabled` is computed.
  */
 export async function clickEnabledButton(name: string | RegExp) {
   const button = await screen.findByRole('button', { name })

@@ -88,7 +88,7 @@ describe('ObjectiveSheet', () => {
     renderWithProviders(<ObjectiveSheet open objectiveId={1} onClose={() => {}} onSaved={() => {}} />)
 
     expect((await screen.findByDisplayValue('Climb Baker')).getAttribute('value')).toBe('Climb Baker')
-    // vires-ops#77: the name field prefilling and the submit button becoming
+    // the name field prefilling and the submit button becoming
     // clickable are different events. `canSave` also depends on kind/targetDate,
     // and `fireEvent.click` on a disabled button is a SILENT no-op — which is how
     // this failed on CI's Node 20 as "updateObjective was never called" while

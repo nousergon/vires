@@ -145,7 +145,7 @@ function Account() {
   const logout = useMutation({
     mutationFn: async () => {
       // Sign-out lives entirely on the shared nousergon-auth service since
-      // the phase-2 cutover (vires-ops#60) retired the legacy vires_session
+      // the phase-2 cutover retired the legacy vires_session
       // cookie/endpoint; still clear the locally cached identity token so a
       // stale one can't be reused before the next probe re-fetches it.
       await authClient.signOut().catch(() => {})

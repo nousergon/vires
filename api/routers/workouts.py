@@ -22,7 +22,7 @@ from api.db.models import (
     WorkoutTemplate,
 )
 from api.db.session import get_db
-from api.schemas.exercise import ExercisePerformance, PerformedSet
+from api.schemas.exercise import ExercisePerformance
 from api.schemas.workout import (
     ActivityDetailOut,
     ActivityLogIn,
@@ -42,7 +42,7 @@ from api.schemas.workout import (
     WorkoutStart,
     WorkoutSummary,
 )
-from api.serializers import dumbbell_seed_weight, to_exercise_brief
+from api.serializers import dumbbell_seed_weight, to_exercise_brief, to_performance
 from api.services.activity_templates import ACTIVITY_TEMPLATES
 from api.services.ailments import exercise_notes_with_gate, open_ailment_flags
 from api.services.coach.ailment_gate import blocking_flags, relevant_ailment_flags
@@ -99,22 +99,7 @@ def _last_performance(
     ).all()
     for se in candidates:
         if se.sets:
-            return ExercisePerformance(
-                session_id=se.session_id,
-                session_name=se.session.name,
-                date=se.session.started_at,
-                sets=[
-                    PerformedSet(
-                        set_number=s.set_number,
-                        reps=s.reps,
-                        weight=s.weight,
-                        rpe=s.rpe,
-                        duration_seconds=s.duration_seconds,
-                        is_warmup=s.is_warmup,
-                    )
-                    for s in se.sets
-                ],
-            )
+            return to_performance(se)
     return None
 
 
@@ -236,7 +221,7 @@ def start_workout(
 ) -> WorkoutSessionOut:
     """Start an ad-hoc session — empty, or seeded from a template.
 
-    Same-day ailment gate (deterministic, no LLM — vires-ops#58, extending
+    Same-day ailment gate (deterministic, no LLM, extending
     the planned-start gate in api.routers.plan to this path too): a lower-
     body/knee episode at severity >=8 blocks the start outright (409); at
     severity >=5 the affected template exercises get a ``notes`` warning but
@@ -703,7 +688,7 @@ def _maybe_autoregulate(
 
     Swallows + WARN-logs any failure: the finish already committed, so a bad
     adjustment must not surface as a 500 on a workout the user actually did. The
-    WARN log is the failure-recording surface (durable audit = vires-ops#18)."""
+    WARN log is the failure-recording surface."""
     if not get_settings().autoregulation_enabled:
         return
     try:
@@ -894,7 +879,7 @@ def log_set(
 ) -> SetOut:
     ws = _get_session(db, session_id, ident)
     se = _get_se(db, ws, se_id)
-    # Offline-first idempotency (vires-ops#48): the PWA mints a client_uuid per
+    # Offline-first idempotency: the PWA mints a client_uuid per
     # logged set and replays queued writes on reconnect. A replay of a set that
     # already landed must NOT append a duplicate — return the existing row.
     # Matches this codebase's idempotent-by-predicate style (see

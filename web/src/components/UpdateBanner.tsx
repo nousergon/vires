@@ -31,7 +31,7 @@ async function activateNewWorker(): Promise<void> {
   })
 }
 
-// Proactive "update available" banner (vires-ops#59). Polls /version on mount,
+// Proactive "update available" banner. Polls /version on mount,
 // on every foreground/focus, and on an interval while visible; the moment the
 // deployed build-id diverges from this bundle's it shows a persistent,
 // one-tap-to-reload banner. The DETECTION is independent of the service worker
