@@ -1,7 +1,5 @@
-import { useEffect } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { installOnlineReplay } from './lib/setSync'
 import RequireAuth from './components/RequireAuth'
 import UpdateBanner from './components/UpdateBanner'
 import WaitingSets from './components/WaitingSets'
@@ -67,9 +65,6 @@ export default function App() {
   // registers on load; the reload itself is silent (no prompt), matching
   // the "auto" in autoUpdate.
   useRegisterSW({ immediate: true })
-
-  // Sends the sets that were logged without a connection.
-  useEffect(() => installOnlineReplay(), [])
 
   return (
     <>

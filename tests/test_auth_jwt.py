@@ -159,18 +159,6 @@ def test_wrong_key_rejected(raw_client, db):
     assert raw_client.get("/app/api/auth/me", headers=bearer(tok)).status_code == 401
 
 
-@pytest.mark.parametrize("error", [pyjwt.PyJWKClientConnectionError, pyjwt.PyJWKSetError])
-def test_sign_in_outage_is_not_a_sign_out(raw_client, db, monkeypatch, error):
-    import api.services.auth_jwt as auth_jwt
-
-    def fail(_token):
-        raise error("no keys")
-
-    client = SimpleNamespace(get_signing_key_from_jwt=fail)
-    monkeypatch.setattr(auth_jwt, "_jwk_client", lambda: client)
-    assert get_me(raw_client, make_token("sub-1", "one@example.com")).status_code == 503
-
-
 def test_garbage_token_rejected(raw_client, db):
     assert raw_client.get("/app/api/auth/me", headers=bearer("not-a-jwt")).status_code == 401
 

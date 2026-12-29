@@ -89,19 +89,11 @@ describe('SettingsPage', () => {
 
   it('shows the logged-in account and logs out', async () => {
     mockApis()
-    const forget = vi.fn()
-    vi.stubGlobal('caches', { delete: forget })
-    signOut.mockResolvedValueOnce({ data: null, error: { status: 503 } } as never)
-    signOut.mockResolvedValue({ data: { success: true }, error: null } as never)
+    signOut.mockResolvedValue(undefined as never)
     renderWithProviders(<SettingsPage />)
     expect(await screen.findByText('brian@example.com')).toBeInTheDocument()
     expect(screen.getByText(/admin/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('Log out'))
-    // While the session is open, the app would sign in again by itself.
-    expect(await screen.findByText(/still logged in/)).toBeInTheDocument()
-    expect(forget).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText('Log out'))
-    await waitFor(() => expect(forget).toHaveBeenCalledWith('vires-api'))
-    vi.unstubAllGlobals()
+    await waitFor(() => expect(signOut).toHaveBeenCalled())
   })
 })

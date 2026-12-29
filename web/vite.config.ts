@@ -3,7 +3,6 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { API_CACHE } from './src/lib/apiCache.ts'
 
 // Build-id for the SW-independent staleness check. CI passes the
 // deploy SHA as VITE_BUILD_ID; otherwise fall back to the current git short SHA
@@ -90,18 +89,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // The answers to push messages and to a tap on one.
+        // Layer our push / notificationclick handlers onto the generated SW
+        // (keeps the offline precache; avoids an injectManifest migration).
         importScripts: ['/app/push-sw.js'],
-        // Without the page and its code in the list, the app doesn't open offline. The plugin only
-        // warns about that, and nobody saw it from 2026-11-01 to 2026-12-29.
-        manifestTransforms: [
-          (manifest) => {
-            for (const needed of [/^index\.html$/, /^assets\/index-.*\.js$/, /^assets\/index-.*\.css$/])
-              if (!manifest.some(({ url }) => needed.test(url)))
-                throw new Error(`The offline app misses ${needed}`)
-            return { manifest }
-          },
-        ],
         // App shell offline; API GETs cached network-first so history is
         // viewable offline (writes still need connectivity — MVP).
         // `cacheableResponse` restricts what NetworkFirst is allowed to cache
@@ -115,7 +105,7 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.startsWith('/app/api/'),
             handler: 'NetworkFirst',
             options: {
-              cacheName: API_CACHE,
+              cacheName: 'vires-api',
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
             },

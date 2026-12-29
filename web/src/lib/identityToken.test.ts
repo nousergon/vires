@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { getIdentityToken, clearIdentityToken } from './identityToken'
 
 vi.mock('./authClient', () => ({ AUTH_URL: 'https://auth.example.com' }))
 
 function jwtWithExp(exp: number): string {
-  // The name makes the letters that a token writes in another way: - and _
-  const payload = btoa(JSON.stringify({ exp, name: '\u00bf\u00bf\u00fe\u00fe\u00ff\u00ff' }))
-  return `header.${payload.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}.sig`
+  return `header.${btoa(JSON.stringify({ exp }))}.sig`
 }
 
 function mockTokenFetch(token: string) {
@@ -14,12 +13,8 @@ function mockTokenFetch(token: string) {
   return f
 }
 
-// Each test starts as a newly loaded page.
-let getIdentityToken: typeof import('./identityToken').getIdentityToken
-
-beforeEach(async () => {
-  vi.resetModules()
-  ;({ getIdentityToken } = await import('./identityToken'))
+beforeEach(() => {
+  clearIdentityToken()
   vi.useFakeTimers()
 })
 
@@ -36,10 +31,9 @@ describe('getIdentityToken', () => {
     expect(await getIdentityToken()).toBe(token)
     expect(await getIdentityToken()).toBe(token)
     expect(f).toHaveBeenCalledTimes(1)
-    expect(f).toHaveBeenCalledWith(
-      'https://auth.example.com/api/auth/token',
-      expect.objectContaining({ credentials: 'include' }),
-    )
+    expect(f).toHaveBeenCalledWith('https://auth.example.com/api/auth/token', {
+      credentials: 'include',
+    })
   })
 
   it('re-mints once the cached token is within the refresh margin', async () => {
@@ -52,7 +46,7 @@ describe('getIdentityToken', () => {
     expect(f).toHaveBeenCalledTimes(2)
   })
 
-  it('asks the service again and again although nobody is signed in', async () => {
+  it('returns null and backs off when the mint fails', async () => {
     const f = vi.fn().mockResolvedValue({ ok: false, status: 401 } as Response)
     vi.stubGlobal('fetch', f)
 
@@ -65,16 +59,13 @@ describe('getIdentityToken', () => {
     expect(f).toHaveBeenCalledTimes(2)
   })
 
-  it('a failing service looks like nobody is signed in', async () => {
-    const f = vi.fn()
+  it('clearIdentityToken drops both the cache and the backoff', async () => {
+    const f = vi.fn().mockResolvedValue({ ok: false, status: 401 } as Response)
     vi.stubGlobal('fetch', f)
-    f.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    expect(await getIdentityToken()).toBeUndefined()
-    f.mockResolvedValueOnce({ ok: false, status: 503 } as Response)
-    expect(await getIdentityToken()).toBeUndefined()
-    // It works again at the next request, without a wait.
-    const token = jwtWithExp(Math.floor(Date.now() / 1000) + 900)
-    f.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ token }) } as Response)
-    expect(await getIdentityToken()).toBe(token)
+    await getIdentityToken()
+
+    clearIdentityToken()
+    await getIdentityToken()
+    expect(f).toHaveBeenCalledTimes(2)
   })
 })

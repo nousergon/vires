@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { logSetOfflineFirst, drainQueue, installOnlineReplay } from './setSync'
+import { logSetOfflineFirst, drainQueue } from './setSync'
 import { listPending, type PendingSet, type QueueBackend } from './setQueue'
-import { queryClient } from './queryClient'
 import { api } from './api'
 
 function memBackend(): QueueBackend {
@@ -91,12 +90,6 @@ describe('logSetOfflineFirst', () => {
     await expect(logSetOfflineFirst(1, 2, { reps: 5 }, full)).rejects.toThrow("can't store it")
   })
 
-  it('says "saved" for a set that the server refuses', async () => {
-    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('404: Workout not found'))
-    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, backend)).rejects.toThrow('the workout is gone')
-    expect(await count(backend)).toBe(0)
-  })
-
   it('enqueues when the online POST fails (network blip / server down)', async () => {
     vi.spyOn(api, 'logSet').mockRejectedValue(new Error('500'))
     const r = await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
@@ -106,66 +99,28 @@ describe('logSetOfflineFirst', () => {
 })
 
 describe('sending the sets that wait', () => {
-  let stop = () => {}
-  beforeEach(() => vi.useFakeTimers())
-  afterEach(() => {
-    stop()
-    vi.useRealTimers()
-  })
-
   async function waitingSet() {
     setOnline(false)
     await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
     setOnline(true)
   }
 
-  it('loses a set that the server could still take, or sends a refused one forever', async () => {
+  it('an answer that is no yes deletes a set, or it is dropped after some attempts', async () => {
+    await waitingSet()
     const logSet = vi.spyOn(api, 'logSet')
-    for (const [message, left] of [
-      ['Failed to fetch', 1],
-      ['401: Not authenticated', 1],
-      ['403: No account yet', 1],
-      ['503: Down', 1],
-      ['404: Workout not found', 0],
-      ['422: Not a number', 0],
-    ] as const) {
-      backend = memBackend()
-      await waitingSet()
-      logSet.mockRejectedValue(new Error(message))
-      await drainQueue(backend)
-      // A refused one stays too, for the user to see, but isn't sent again.
-      const [kept] = await listPending(backend)
-      expect(!kept.refused, message).toBe(left === 1)
-      logSet.mockClear()
-      await drainQueue(backend)
-      expect(logSet, message).toHaveBeenCalledTimes(left)
-    }
+    for (const message of ['Failed to fetch', '401: Not authenticated', '404: Workout not found', '503: Down'])
+      for (let i = 0; i < 5; i++) {
+        logSet.mockRejectedValueOnce(new Error(message))
+        expect(await drainQueue(backend), message).toEqual({ sent: 0, waiting: 1 })
+      }
+    expect(await count(backend)).toBe(1)
   })
 
   it('one set that fails holds up the others', async () => {
     await waitingSet()
     await waitingSet()
     vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down')).mockResolvedValue({ id: 1 } as never)
-    await drainQueue(backend)
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1 })
     expect(await count(backend)).toBe(1)
-  })
-
-  it('a set stays unsent while the app is open: opened offline, back online, then a short failure', async () => {
-    await waitingSet()
-    setOnline(false)
-    const logSet = vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down'))
-    stop = installOnlineReplay(backend)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(logSet).not.toHaveBeenCalled()
-    setOnline(true)
-    window.dispatchEvent(new Event('online'))
-    await vi.advanceTimersByTimeAsync(0)
-    expect(await count(backend)).toBe(1)
-    logSet.mockResolvedValue({ id: 1 } as never)
-    const refresh = vi.spyOn(queryClient, 'invalidateQueries')
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(await count(backend)).toBe(0)
-    // Else the open workout would go on without the set, and someone adds it again.
-    expect(refresh).toHaveBeenCalled()
   })
 })

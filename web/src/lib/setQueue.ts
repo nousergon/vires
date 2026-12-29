@@ -3,8 +3,8 @@
 // DESIGN — append-wins with client-generated set UUIDs:
 // every logged set is an immutable append keyed by a client-minted
 // `crypto.randomUUID()`. It is stored here before it is sent, and leaves when
-// the server has it. The page replays what is left, and the server dedupes on the UUID so a replay
-// is idempotent (near-conflict-free by construction for an append-only log).
+// the server has it. The page replays what is left, and the server dedupes on
+// the UUID so a replay is idempotent.
 //
 // The store is abstracted behind a tiny async KV `QueueBackend` so the same
 // logic runs on real IndexedDB in the browser AND on an in-memory backend under
@@ -28,8 +28,6 @@ export interface PendingSet {
   }
   // For the order.
   enqueuedAt: number
-  // The server won't ever take it. It stays until the user has seen that (components/WaitingSets.tsx).
-  refused?: true
 }
 
 // Minimal async key/value surface the queue needs. Keys are clientUuid.
@@ -68,7 +66,8 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
           db.close()
           resolve(req.result)
         }
-        t.onerror = () => {
+        // Also when the phone is full: that ends the transaction without an error event.
+        t.onabort = () => {
           db.close()
           reject(t.error)
         }

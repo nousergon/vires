@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, forgetAnswers, type Settings, type Weekday, type WeightUnit } from '../lib/api'
+import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
+import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { requestNotificationPermission } from '../lib/timer'
@@ -139,17 +141,17 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
+  const nav = useNavigate()
   const logout = useMutation({
-    // Without a connection, say so now instead of logging out later.
-    networkMode: 'always',
     mutationFn: async () => {
-      // The session belongs to the shared sign-in service. As long as it is open, the app signs in by itself.
-      const { error } = await authClient.signOut()
-      if (error) throw new Error('The session is still open')
-      await forgetAnswers()
-      // A new page, so that nothing of this one stays in memory.
-      window.location.replace('/app/login')
+      // Sign-out lives entirely on the shared nousergon-auth service since
+      // the phase-2 cutover retired the legacy vires_session
+      // cookie/endpoint; still clear the locally cached identity token so a
+      // stale one can't be reused before the next probe re-fetches it.
+      await authClient.signOut().catch(() => {})
+      clearIdentityToken()
     },
+    onSuccess: () => nav('/login', { replace: true }),
   })
 
   if (!me) return null
@@ -169,9 +171,6 @@ function Account() {
       >
         Log out
       </Button>
-      {logout.isError && (
-        <p className="text-sm text-red-400">You are still logged in. Check the connection and try again.</p>
-      )}
     </Card>
   )
 }

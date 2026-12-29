@@ -1,42 +1,51 @@
-import { useQuery } from '@tanstack/react-query'
-import { listPending, remove, type PendingSet } from '../lib/setQueue'
+import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+import { listPending, remove } from '../lib/setQueue'
+import { drainQueue } from '../lib/setSync'
 
-const LOOK_MS = 5_000
+export const WAITING_SETS = ['waiting-sets']
 
-const values = ({ body }: PendingSet) =>
-  body.reps == null && body.duration_seconds != null ? `${body.duration_seconds} s` : `${body.weight ?? '–'} × ${body.reps ?? '–'}`
-
-/** Shows which sets are only on this phone, so that none stays there or goes without the user knowing. */
+/** Sends the sets that are only on this phone: now, when the connection is back, and every minute. Shows how many are left. */
 export default function WaitingSets() {
-  const { data = [], isError, refetch } = useQuery({
-    queryKey: ['waiting-sets'],
-    // A set that is just being sent isn't news.
-    queryFn: async () => (await listPending()).filter(({ enqueuedAt }) => Date.now() - enqueuedAt > LOOK_MS),
-    refetchInterval: LOOK_MS,
-    staleTime: 0,
+  const client = useQueryClient()
+  const { data, isError, refetch } = useQuery({
+    queryKey: WAITING_SETS,
+    queryFn: async () => {
+      const { sent, waiting } = await drainQueue()
+      if (sent) {
+        // Else the open workout goes on without the set, and someone adds it again.
+        const others = { predicate: ({ queryKey }: Query) => queryKey[0] !== WAITING_SETS[0] }
+        // A first load that is under way can miss the set, and invalidating doesn't start it again.
+        await client.cancelQueries(others)
+        void client.invalidateQueries(others)
+      }
+      return waiting
+    },
+    refetchInterval: 60_000,
+    // Without a connection it can still count.
+    networkMode: 'always',
+    refetchOnReconnect: 'always',
     retry: false,
   })
-  const refused = data.filter((set) => set.refused)
-  const waiting = data.length - refused.length
-  if (!isError && !data.length) return null
+  if (!isError && !data) return null
 
-  async function dismiss() {
-    for (const set of refused) await remove(set.clientUuid)
+  async function forget() {
+    if (!window.confirm('Remove the sets that were not sent? They are only on this phone.')) return
+    for (const { clientUuid } of await listPending()) await remove(clientUuid)
     await refetch()
   }
 
   return (
-    <div role="status" className="mb-3 space-y-1 rounded-lg bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
-      {isError && <p>This phone can't store sets. Without a connection, they aren't saved.</p>}
-      {waiting > 0 && <p>Not sent yet: {waiting} {waiting === 1 ? 'set' : 'sets'}. Vires tries again every minute.</p>}
-      {refused.length > 0 && (
-        <p>
-          Not saved, because the workout is gone or a value is wrong: {refused.map(values).join(', ')}.{' '}
-          <button className="font-semibold underline" onClick={dismiss}>
-            OK, remove
+    <p role="status" className="mb-3 rounded-lg bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+      {isError ? (
+        "This phone can't store sets. Without a connection, they aren't saved."
+      ) : (
+        <>
+          Sets not sent yet: {data}. Vires tries again every minute.{' '}
+          <button className="font-semibold underline" onClick={() => void forget()}>
+            Remove
           </button>
-        </p>
+        </>
       )}
-    </div>
+    </p>
   )
 }

@@ -22,6 +22,7 @@ import { isoDate } from '../lib/calendar'
 import { useCountdown, fmtClock, fireTimerAlert, firePing, unlockAudioForTimers } from '../lib/timer'
 import { useWakeLock } from '../lib/wakeLock'
 import { schedulePush, cancelPush } from '../lib/push'
+import { WAITING_SETS } from '../components/WaitingSets'
 import { logSetOfflineFirst } from '../lib/setSync'
 import { reportWriteFailure, withWriteFailure } from '../lib/writeFailure'
 import { useSettings } from '../lib/useSettings'
@@ -665,6 +666,7 @@ function ExerciseBlock({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: se.id,
   })
+  const qc = useQueryClient()
   const dragStyle = { transform: CSS.Transform.toString(transform), transition }
   const settings = useSettings()
   const prev = se.previous_performance
@@ -705,10 +707,12 @@ function ExerciseBlock({
     body.weight = showWeight ? (ghost?.weight ?? se.target_weight ?? null) : 0
     if (showReps) body.reps = ghost?.reps ?? se.target_reps ?? null
     if (showTimer) body.duration_seconds = holdSecs
-    // Offline-first: POSTs immediately when online, otherwise
-    // queues the write in IndexedDB (keyed by a client UUID), and the app sends
-    // it later. It throws only when the server refuses the set for good.
-    if (!(await withWriteFailure('add a set', () => logSetOfflineFirst(session.id, se.id, body))))
+    // It is stored on the phone first. If it can't be sent now, WaitingSets shows it and sends it later.
+    const added = await withWriteFailure('add a set', async () => {
+      const { queued } = await logSetOfflineFirst(session.id, se.id, body)
+      if (queued) void qc.invalidateQueries({ queryKey: WAITING_SETS })
+    })
+    if (!added)
       return
     onChanged()
   }

@@ -2,7 +2,6 @@
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
 import type { Me } from '../../../shared/me'
-import { API_CACHE } from './apiCache'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
@@ -11,11 +10,6 @@ const BASE = '/app/api'
 // these (avoids a loop: useAuth's own "am I logged in" probe 401s by design
 // for a fresh visitor, and RequireAuth already redirects off that result).
 const AUTH_PROBE_PATH = '/auth/me'
-
-/** The kept answers go with the session. Else the app would show them without a connection to whoever has the phone. */
-export async function forgetAnswers(): Promise<void> {
-  await globalThis.caches?.delete(API_CACHE)
-}
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Shared-identity bearer — the sole auth path since the
@@ -29,9 +23,6 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
-  // Without a token because the sign-in service can't be reached. That is no reason to sign in again.
-  if (res.status === 401 && token === undefined) throw new Error("503: Sign-in can't be reached")
-  if (res.status === 401) await forgetAnswers()
   // A session that expires mid-use anywhere else in the app forces
   // re-login — without this, every call site would need its own 401 check.
   if (

@@ -2,10 +2,9 @@
 //
 // logSetOfflineFirst() gives the set an id, stores it in IndexedDB and sends it. A set leaves the phone when the server
 // has it; drainQueue() sends the others again. The server knows the id, so a set that arrives twice is saved once.
-// Only the page sends: the service worker has no sign-in token.
+// Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
-import { queryClient } from './queryClient'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
 
 export interface LogSetBody {
@@ -44,12 +43,6 @@ function online(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-/** The workout is gone, or the values are wrong: sending the set again changes nothing. api.ts begins an error with its status. */
-function refused(error: unknown): boolean {
-  return error instanceof Error && /^(400|404|422):/.test(error.message)
-}
-const REFUSED = new Error('the workout is gone or a value is wrong.')
-
 /** Stores a set and sends it. `queued` if it still waits on the phone. Throws when it is neither there nor on the server. */
 export async function logSetOfflineFirst(
   sessionId: number,
@@ -75,55 +68,26 @@ export async function logSetOfflineFirst(
       const set = await api.logSet(sessionId, seId, entry.body)
       if (stored) await remove(clientUuid, backend)
       return { queued: false, set }
-    } catch (error) {
-      if (refused(error)) {
-        if (stored) await remove(clientUuid, backend)
-        throw REFUSED
-      }
+    } catch {
+      // It waits.
     }
   }
   if (!stored) throw new Error("there is no connection, and this phone can't store it.")
   return { queued: true }
 }
 
-/** Sends every waiting set once, the oldest first, and says how many the server took. */
-export async function drainQueue(backend?: QueueBackend): Promise<number> {
+/** Sends every waiting set once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
+export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
+  const sets = await listPending(backend)
   let sent = 0
-  for (const entry of await listPending(backend)) {
-    if (entry.refused) continue
+  for (const { clientUuid, sessionId, seId, body } of sets) {
     try {
-      await api.logSet(entry.sessionId, entry.seId, entry.body)
-      await remove(entry.clientUuid, backend)
+      await api.logSet(sessionId, seId, body)
+      await remove(clientUuid, backend)
       sent++
-    } catch (error) {
-      if (refused(error)) await enqueue({ ...entry, refused: true }, backend)
-    }
-  }
-  return sent
-}
-
-const AGAIN_MS = 60_000
-
-/** Sends what waits: now, when the connection is back, and every minute. Returns how to stop. */
-export function installOnlineReplay(backend?: QueueBackend): () => void {
-  let sending = false
-  const send = async () => {
-    if (sending || !online()) return
-    sending = true
-    try {
-      // The pages, and the answers kept for use without a connection, don't have these sets yet.
-      if (await drainQueue(backend)) await queryClient.invalidateQueries()
     } catch {
-      // WaitingSets.tsx reads the same store, and tells the user that it can't be read.
-    } finally {
-      sending = false
+      // WaitingSets.tsx shows it.
     }
   }
-  void send()
-  const timer = setInterval(send, AGAIN_MS)
-  window.addEventListener('online', send)
-  return () => {
-    clearInterval(timer)
-    window.removeEventListener('online', send)
-  }
+  return { sent, waiting: sets.length - sent }
 }
