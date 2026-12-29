@@ -5,7 +5,8 @@ import { createApp, type Outside } from '../server/app.ts';
 import { readConfig } from '../server/config.ts';
 import type { Database } from '../server/db.ts';
 
-const config = readConfig({ VIRES_AUTH_BASE_URL: 'https://sign-in.example', VIRES_WEB_DIST_DIR: 'web' });
+const SIGN_IN = 'https://sign-in.example';
+const config = readConfig({ VIRES_AUTH_BASE_URL: SIGN_IN, VIRES_WEB_DIST_DIR: 'web' });
 const pair = await generateKeyPair('EdDSA');
 const key = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), alg: 'EdDSA' }] });
 
@@ -16,12 +17,15 @@ export function sampleDatabase(): Database {
   return db;
 }
 
-export function token(user: string, change: { issuer?: string; audience?: string; expires?: string } = {}) {
-  return new SignJWT({ email: `${user}@example.com` })
+export function token(
+  user: string,
+  change: { email?: string; issuer?: string; audience?: string; expires?: string } = {},
+) {
+  return new SignJWT({ email: change.email ?? `${user}@example.com` })
     .setProtectedHeader({ alg: 'EdDSA' })
     .setSubject(`sign-in-${user}`)
-    .setIssuer(change.issuer ?? config.auth.url)
-    .setAudience(change.audience ?? config.auth.audience)
+    .setIssuer(change.issuer ?? SIGN_IN)
+    .setAudience(change.audience ?? SIGN_IN)
     .setExpirationTime(change.expires ?? '1h')
     .sign(pair.privateKey);
 }
@@ -29,7 +33,7 @@ export function token(user: string, change: { issuer?: string; audience?: string
 /** Asks the app as a signed-in user, the way the screens do. */
 export function sampleApp(outside: Partial<Outside> = {}, keys: JWTVerifyGetKey = key) {
   const usual = { db: sampleDatabase(), now: () => new Date('2028-05-10T09:00:00Z') };
-  const app = createApp(config, { ...usual, ...outside }, keys, '1.2.3');
+  const app = createApp(config, { ...usual, ...outside }, '1.2.3', keys);
   return async (path: string, init: RequestInit & { user?: string; token?: string } = {}) => {
     const signed = init.token ?? (await token(init.user ?? 'one'));
     return app.request(path, { ...init, headers: { Authorization: `Bearer ${signed}`, ...init.headers } });

@@ -1,8 +1,9 @@
 """Writes `test/answers`: invented input with what this Python code makes of it.
 
 The TypeScript version has to give the same answers. `tests/test_answers.py` fails when a repair of
-this code changes one; run `uv run python -m scripts.make_answers` then, and the TypeScript tests
-say what to repair there. Goes together with the Python code.
+this code changes one; run `uv run python -m scripts.make_answers` then. For each part that the
+TypeScript version has already, its tests then say what to repair there. Goes together with the
+Python code.
 """
 
 from __future__ import annotations

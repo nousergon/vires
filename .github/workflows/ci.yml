@@ -145,7 +145,7 @@ jobs:
           curl -fsS http://127.0.0.1:8530/app/ | grep -q '<div id="root">'
           kill %1
           # The TypeScript server answers the same from the same release and the same database.
-          VIRES_PORT=8531 node "$package/server/main.mjs" &
+          VIRES_PORT=8531 VIRES_AUTH_BASE_URL=https://sign-in.example node "$package/server/main.mjs" &
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8531/health | jq -e --arg v "$VERSION" '.version == $v'
           curl -fsS http://127.0.0.1:8531/app/version | jq -e '.buildId != "unknown"'
           curl -fsS http://127.0.0.1:8531/app/ | grep -q '<div id="root">'

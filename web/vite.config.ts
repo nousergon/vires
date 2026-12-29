@@ -128,8 +128,8 @@ export default defineConfig({
     }),
   ],
   server: {
-    // `shared` is beside this folder.
-    fs: { allow: ['..'] },
+    // Only these, never the folder above: a developer's database and `.env` are there.
+    fs: { allow: ['.', '../shared', '../node_modules'] },
     proxy: {
       '/app/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/health': { target: 'http://127.0.0.1:8000', changeOrigin: true },
