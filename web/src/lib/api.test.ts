@@ -7,6 +7,7 @@ import { getIdentityToken } from './identityToken'
 // Authorization header attaches.
 vi.mock('./identityToken', () => ({
   getIdentityToken: vi.fn().mockResolvedValue(null),
+  clearIdentityToken: vi.fn(),
 }))
 
 function mockFetch(opts: { ok?: boolean; status?: number; statusText?: string; json?: unknown } = {}) {
@@ -36,6 +37,12 @@ describe('req helper', () => {
   it('throws "status: detail" on an error with a JSON body', async () => {
     mockFetch({ ok: false, status: 503, json: { detail: 'coach unavailable' } })
     await expect(api.getSettings()).rejects.toThrow('503: coach unavailable')
+  })
+
+  it('takes a failing sign-in service for a sign-out', async () => {
+    vi.mocked(getIdentityToken).mockResolvedValueOnce(undefined)
+    mockFetch({ ok: false, status: 401, json: { detail: 'Not authenticated' } })
+    await expect(api.getMe()).rejects.toThrow('503')
   })
 
   it('falls back to statusText when the error body is not JSON', async () => {

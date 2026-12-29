@@ -706,12 +706,8 @@ function ExerciseBlock({
     if (showReps) body.reps = ghost?.reps ?? se.target_reps ?? null
     if (showTimer) body.duration_seconds = holdSecs
     // Offline-first: POSTs immediately when online, otherwise
-    // queues the write in IndexedDB (keyed by a client UUID) and registers a
-    // background-sync tag so the SW replays it on reconnect. Never throws on a
-    // network failure — the set is durably queued instead of lost.
-    // logSetOfflineFirst never throws on a network failure — it queues the
-    // write in IndexedDB instead. It CAN still throw on a 4xx/5xx from a
-    // reachable-but-broken API, which is not a queueable condition.
+    // queues the write in IndexedDB (keyed by a client UUID), and the app sends
+    // it later. It throws only when the server refuses the set for good.
     if (!(await withWriteFailure('add a set', () => logSetOfflineFirst(session.id, se.id, body))))
       return
     onChanged()

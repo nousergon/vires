@@ -7,7 +7,9 @@
 // expiry; refreshed off the still-live session cookie.
 
 import { AUTH_URL } from './authClient'
-import { keepFor } from './kept'
+
+/** How long to wait for the service before the app goes on without a token. */
+const PATIENCE_MS = 5_000
 
 let cached: { value: string; exp: number } | null = null
 let failedAt = 0
@@ -15,32 +17,37 @@ let failedAt = 0
 // Refresh when less than a minute of validity remains — a token that expires
 // mid-request is a pointless 401 round-trip.
 const REFRESH_MARGIN_MS = 60_000
-// After a failed mint (not signed in to the shared service, or it's
-// unreachable), don't re-probe on every single API call — the caller just
-// sends the request without a bearer and gets the 401 it deserves.
+// Not signed in to the shared service: don't ask again on every single API call.
 const RETRY_BACKOFF_MS = 30_000
 
-export async function getIdentityToken(): Promise<string | null> {
+/** `null` when the service says that nobody is signed in, `undefined` when it can't say. */
+export async function getIdentityToken(): Promise<string | null | undefined> {
   const now = Date.now()
   if (cached && cached.exp * 1000 - now > REFRESH_MARGIN_MS) return cached.value
   if (now - failedAt < RETRY_BACKOFF_MS) return null
   try {
-    const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
+    const res = await fetch(`${AUTH_URL}/api/auth/token`, {
+      credentials: 'include',
+      signal: AbortSignal.timeout(PATIENCE_MS),
+    })
+    if (res.status === 401) {
+      cached = null
+      failedAt = now
+      return null
+    }
     if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
     const { token } = (await res.json()) as { token: string }
     const payload = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
-    const { exp, sub } = JSON.parse(atob(payload)) as { exp: number; sub: string }
-    // The page itself still shows the other person's data.
-    if (await keepFor(sub)) window.location.reload()
+    const { exp } = JSON.parse(atob(payload)) as { exp: number }
     cached = { value: token, exp }
     return token
   } catch {
-    // Swallowed by design: "no shared session" is an expected state, not an
-    // error — the caller sends the request without a bearer and the backend's
-    // 401 decides. Recorded via the 30s backoff + the eventual 401 redirect
-    // to /login.
-    cached = null
-    failedAt = now
-    return null
+    // The request goes out anyway: without a connection, the service worker answers it.
+    return undefined
   }
+}
+
+export function clearIdentityToken(): void {
+  cached = null
+  failedAt = 0
 }

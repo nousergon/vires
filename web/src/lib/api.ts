@@ -23,6 +23,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
+  // Without a token because the sign-in service can't be reached. That is no reason to sign in again.
+  if (res.status === 401 && token === undefined) throw new Error("503: Sign-in can't be reached")
   // A session that expires mid-use anywhere else in the app forces
   // re-login — without this, every call site would need its own 401 check.
   if (

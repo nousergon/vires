@@ -5,8 +5,6 @@ import {
   count,
   remove,
   clearQueue,
-  markFailed,
-  backoffMs,
   MAX_QUEUE,
   type PendingSet,
   type QueueBackend,
@@ -37,8 +35,6 @@ function entry(uuid: string, enqueuedAt = Date.now()): PendingSet {
     seId: 2,
     body: { reps: 5, client_uuid: uuid },
     enqueuedAt,
-    attempts: 0,
-    nextAttemptAt: 0,
   }
 }
 
@@ -86,22 +82,5 @@ describe('setQueue', () => {
     expect(uuids).not.toContain('u0')
     expect(uuids).toContain('newest')
     expect(warn).toHaveBeenCalled()
-  })
-
-  it('backoff grows exponentially and is capped at 5min', () => {
-    expect(backoffMs(1)).toBe(1000)
-    expect(backoffMs(2)).toBe(2000)
-    expect(backoffMs(3)).toBe(4000)
-    expect(backoffMs(100)).toBe(5 * 60_000) // capped
-  })
-
-  it('markFailed bumps attempts and pushes out nextAttemptAt', async () => {
-    await enqueue(entry('a'), backend)
-    const [e] = await listPending(backend)
-    const updated = await markFailed(e, 1_000_000, backend)
-    expect(updated.attempts).toBe(1)
-    expect(updated.nextAttemptAt).toBe(1_000_000 + 1000)
-    const [reloaded] = await listPending(backend)
-    expect(reloaded.attempts).toBe(1)
   })
 })

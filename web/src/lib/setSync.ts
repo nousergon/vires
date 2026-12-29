@@ -1,18 +1,11 @@
 // Logging a set, also without a connection.
 //
-// logSetOfflineFirst() gives the set an id and sends it. If that fails, the set waits in IndexedDB, and drainQueue() sends
-// it when the app opens or the connection is back. The server knows the id, so a set that arrives twice is saved once.
+// logSetOfflineFirst() gives the set an id and sends it. If that fails, the set waits in IndexedDB until drainQueue()
+// has sent it. The server knows the id, so a set that arrives twice is saved once.
 // Only the page sends: the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
-import {
-  enqueue,
-  listPending,
-  markFailed,
-  remove,
-  type PendingSet,
-  type QueueBackend,
-} from './setQueue'
+import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
 
 export interface LogSetBody {
   reps?: number | null
@@ -50,10 +43,14 @@ function online(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
+/** The workout is gone, or the values are wrong: sending the set again changes nothing. api.ts begins an error with its status. */
+function refused(error: unknown): boolean {
+  return error instanceof Error && /^(400|404|422):/.test(error.message)
+}
+
 // Log a set, offline-first. When online, POSTs immediately (carrying the UUID
 // so a later manual retry is still idempotent). When offline or the POST fails,
-// enqueues and returns queued:true so the UI can
-// show the set as pending rather than erroring.
+// enqueues and returns queued:true. Throws when the server refuses the set.
 export async function logSetOfflineFirst(
   sessionId: number,
   seId: number,
@@ -67,7 +64,8 @@ export async function logSetOfflineFirst(
     try {
       const set = await api.logSet(sessionId, seId, fullBody)
       return { queued: false, set }
-    } catch {
+    } catch (error) {
+      if (refused(error)) throw error
       // fall through to enqueue — network blip or server down mid-session
     }
   }
@@ -78,64 +76,48 @@ export async function logSetOfflineFirst(
     seId,
     body: fullBody,
     enqueuedAt: Date.now(),
-    attempts: 0,
-    nextAttemptAt: 0,
   }
   await enqueue(entry, backend)
   return { queued: true }
 }
 
-// Send every waiting set that is due.
-// - saved: it leaves the queue
-// - refused for good (the workout is gone, the values are wrong): it leaves too, or it would be sent forever
-// - anything else (no connection, not signed in, server down): it waits longer each time, and is never given up
-// api.ts starts an error with the status. 401, 408 and 429 pass.
-const REFUSED = /^4(?!01|08|29)\d\d:/
-
-export async function drainQueue(
-  now: number = Date.now(),
-  backend?: QueueBackend,
-): Promise<{ synced: number; failed: number; dropped: number; remaining: number }> {
-  const pending = await listPending(backend)
-  let synced = 0
-  let failed = 0
-  let dropped = 0
-
-  for (const entry of pending) {
-    if (entry.nextAttemptAt > now) continue // backing off
+/**
+ * Sends every waiting set once, the oldest first. A set leaves the queue when the server has it or refuses it for good.
+ * Any other failure leaves it as it is, for the next time.
+ */
+export async function drainQueue(backend?: QueueBackend): Promise<void> {
+  for (const entry of await listPending(backend)) {
     try {
       await api.logSet(entry.sessionId, entry.seId, entry.body)
-      await remove(entry.clientUuid, backend)
-      synced++
     } catch (error) {
-      if (error instanceof Error && REFUSED.test(error.message)) {
-        await remove(entry.clientUuid, backend)
-        dropped++
-        console.warn(`[vires] the server refused set ${entry.clientUuid}: ${error.message}`)
-      } else {
-        await markFailed(entry, now, backend)
-        failed++
-      }
+      if (!refused(error)) continue
+      console.error(`[vires] the server refused set ${entry.clientUuid}`)
+    }
+    await remove(entry.clientUuid, backend)
+  }
+}
+
+const AGAIN_MS = 60_000
+
+/** Sends what waits: now, when the connection is back, and every minute. Returns how to stop. */
+export function installOnlineReplay(backend?: QueueBackend): () => void {
+  let sending = false
+  const send = async () => {
+    if (sending || !online()) return
+    sending = true
+    try {
+      await drainQueue(backend)
+    } catch (error) {
+      console.error('[vires] the waiting sets can\'t be read', error instanceof Error ? error.name : '')
+    } finally {
+      sending = false
     }
   }
-
-  const remaining = (await listPending(backend)).length
-  return { synced, failed, dropped, remaining }
-}
-
-// Sends what waits, now and whenever the connection is back. Call once at startup.
-let onlineListenerAttached = false
-export function installOnlineReplay(): void {
-  if (onlineListenerAttached) return
-  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
-  onlineListenerAttached = true
-  if (globalThis.indexedDB) void drainQueue().catch(() => {})
-  window.addEventListener('online', () => {
-    void drainQueue().catch(() => {})
-  })
-}
-
-// Test-only reset so the listener guard doesn't leak across test files.
-export function _resetOnlineReplayForTests(): void {
-  onlineListenerAttached = false
+  void send()
+  const timer = setInterval(send, AGAIN_MS)
+  window.addEventListener('online', send)
+  return () => {
+    clearInterval(timer)
+    window.removeEventListener('online', send)
+  }
 }

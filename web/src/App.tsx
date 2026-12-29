@@ -67,10 +67,7 @@ export default function App() {
   useRegisterSW({ immediate: true })
 
   // Sends the sets that were logged without a connection.
-  // Idempotent — safe to call on every mount.
-  useEffect(() => {
-    installOnlineReplay()
-  }, [])
+  useEffect(() => installOnlineReplay(), [])
 
   return (
     <>

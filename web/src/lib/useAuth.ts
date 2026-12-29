@@ -12,5 +12,7 @@ export function useAuth() {
     retry: false,
     staleTime: 60_000,
   })
-  return { me: data ?? null, isLoading, failed: !!error && !error.message.startsWith('401'), retry: refetch }
+  // After an error, `data` is still the answer from before.
+  const refused = !!error?.message.startsWith('401')
+  return { me: refused ? null : (data ?? null), isLoading, failed: !!error && !refused, retry: refetch }
 }

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { isLoggedOut } from '../lib/kept'
 import { useAuth } from '../lib/useAuth'
 import { Button, EmptyState, Spinner } from './ui'
 
@@ -19,7 +18,7 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!me && failed && !isLoggedOut()) {
+  if (!me && failed) {
     return (
       <div className="flex h-full flex-col items-center justify-center">
         <EmptyState title="Vires can't be reached right now" hint="Check the connection, or try again in a minute." />
@@ -31,7 +30,6 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
   // `?error=...` (see nousergon-auth's magic-link plugin) — carry it through
   // to `/login` instead of dropping it, or a dead link just silently
   // re-shows the login form with no explanation (vires-ops incident 2026-07-20).
-  // Without a connection, `me` can be an answer that was kept from before logging out.
-  if (!me || isLoggedOut()) return <Navigate to={`/login${location.search}`} replace />
+  if (!me) return <Navigate to={`/login${location.search}`} replace />
   return <>{children}</>
 }
