@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLocalJWKSet, errors } from 'jose';
+import { CannotStart, readConfig } from '../server/config.ts';
 import { openDatabase } from '../server/db.ts';
 import { sampleApp, sampleDatabase, token } from './sample.ts';
 
@@ -21,7 +22,7 @@ test('a token that is old, forged or for something else opens the data', async (
   assert.equal((await ask('/app/api/auth/me', { headers: { Authorization: '' } })).status, 401);
 });
 
-test('a failure of the sign-in service sends everyone to the sign-in page', async () => {
+test('a failure of the sign-in service looks like a bad token', async () => {
   // Not reached, not a list of keys, an empty list, a key that can't be read, and one that is for something else.
   const broken = [
     () => Promise.reject(new TypeError('fetch failed')),
@@ -65,6 +66,20 @@ test('an unknown address of the API answers with the screens instead of an error
   const answer = await sampleApp()('/app/api/nothing');
   assert.equal(answer.status, 404);
   assert.deepEqual(await answer.json(), { detail: 'Not Found' });
+});
+
+test('an empty setting starts a server with a value that nobody chose', () => {
+  const good = {
+    VIRES_DATABASE_URL: 'sqlite:///./vires.db',
+    VIRES_AUTH_BASE_URL: 'https://sign-in.example',
+    VIRES_AUTH_JWT_AUDIENCE: 'vires',
+    VIRES_AUTH_JWKS_CACHE_SECONDS: '300',
+    VIRES_DEV_AUTH_BYPASS: 'false',
+    VIRES_DEV_USER_ID: 'dev-user',
+    VIRES_PORT: '8000',
+  };
+  assert.equal(readConfig(good).port, 8000);
+  for (const name of Object.keys(good)) assert.throws(() => readConfig({ ...good, [name]: '' }), CannotStart, name);
 });
 
 test('a server with a missing file or without a table or column that it needs looks healthy', () => {

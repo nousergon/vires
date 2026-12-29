@@ -12,7 +12,7 @@ const Environment = z.object({
   /** Only on a developer's own computer: every request is the invented user. */
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
-  VIRES_PORT: z.coerce.number().int().default(8000),
+  VIRES_PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });
 
 /** The shared sign-in service, and how long its public keys are kept. */

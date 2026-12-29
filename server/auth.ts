@@ -46,7 +46,7 @@ function byToken(service: SignInService, { db }: Outside, keys = publicKeys(serv
   };
 }
 
-/** Without a usable key nobody can say whether a token is good. That is our trouble, and never sends anyone to sign in. */
+/** Without a usable key nobody can say whether a token is good. That is our trouble: a 503, and a line in the log. */
 function orUnavailable(keys: JWTVerifyGetKey): JWTVerifyGetKey {
   return async (...token) => {
     try {
