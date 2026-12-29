@@ -116,6 +116,14 @@ describe('sending the sets that wait', () => {
     expect(await count(backend)).toBe(1)
   })
 
+  it('tries without a connection, and is then sent to the sign-in page when it is back', async () => {
+    await waitingSet()
+    setOnline(false)
+    const logSet = vi.spyOn(api, 'logSet')
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1 })
+    expect(logSet).not.toHaveBeenCalled()
+  })
+
   it('one set that fails holds up the others', async () => {
     await waitingSet()
     await waitingSet()

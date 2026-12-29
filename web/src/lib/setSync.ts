@@ -79,6 +79,8 @@ export async function logSetOfflineFirst(
 /** Sends every waiting set once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
 export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
   const sets = await listPending(backend)
+  // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
+  if (!online()) return { sent: 0, waiting: sets.length }
   let sent = 0
   for (const { clientUuid, sessionId, seId, body } of sets) {
     try {
