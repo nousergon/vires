@@ -18,10 +18,11 @@ Vires is moving from a Python server to one in TypeScript. Until the switch, bot
 
 - `npm ci --ignore-scripts`, then `npm run check` before every push. It needs Node 24.
 - A calculation in `server/core` reads no database, no file and no clock. It gets everything from its caller, today's date too.
-- A part of the app gets the database and the clock from `app.ts` (`Outside`). It never asks for the time itself.
+- A part of the app gets what it needs from outside from `app.ts` (`Outside`): the database, and later the clock. It never asks for the time itself.
+- Prepare every SQL statement once, when a part is made, as `row` does. A server whose database lacks a table or column then doesn't start.
 - When a part of `requests.json` works, add its name to `BUILT` in `test/same.test.ts`. That test sends its requests and compares every answer and every saved row, so such a part needs few tests of its own.
 - Describe a shape once, in `shared`, and take the type from it with `z.infer`. A row from the database is checked in `server/db.ts`, and `column` there says how to read what SQLite has no type for.
-- Every query names the user: `WHERE user_id = ?` with `c.var.user`. A change of several rows is one `transaction`.
+- Every query names the user: `WHERE user_id = ?` with `c.var.user`. A change of several rows is one transaction.
 - An answer has the same fields and values as the Python version's. An error is `{ "detail": "…" }`: throw `HTTPException`, and let a `ZodError` through.
 - The Python version must be able to read whatever this one saves. Until the switch, only Alembic changes a table, and only by adding.
 - Python rounds a half to the even number (`round(2.5)` is 2). `Math.round` doesn't.

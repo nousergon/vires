@@ -10,7 +10,6 @@ const BUILT = ['who is signed in'];
 
 const Row = z.record(z.string(), z.unknown());
 const Requests = z.object({
-  start: z.coerce.date(),
   parts: z.array(
     z.object({
       part: z.string(),
@@ -31,7 +30,7 @@ const Requests = z.object({
   ),
 });
 
-const { start, parts } = Requests.parse(JSON.parse(readFileSync('test/answers/requests.json', 'utf8')));
+const { parts } = Requests.parse(JSON.parse(readFileSync('test/answers/requests.json', 'utf8')));
 
 for (const name of BUILT) {
   test(`the app or the Python version finds something else than before: ${name}`, async () => {
@@ -39,17 +38,15 @@ for (const name of BUILT) {
     assert.ok(part, `requests.json has no part ${name}`);
     const db = sampleDatabase();
     const before = tables(db);
-    let now = start;
-    const ask = sampleApp({ db, now: () => now });
+    const ask = sampleApp({ db });
     for (const { method, path, body, user, status, answer } of part.requests) {
-      const where = `${method} ${path} of ${user} at ${now.toISOString()}`;
+      const where = `${method} ${path} of ${user}`;
       const got = await ask(`/app/api${path}`, { method, user, ...(body ? { body: JSON.stringify(body) } : {}) });
       const text = await got.text();
       assert.equal(got.status, status, `${where}: ${text}`);
       if (status === 204) assert.equal(text, '', where);
       // Why a body is refused may be said in other words.
       else if (status !== 422) assert.deepEqual(JSON.parse(text), answer, where);
-      now = new Date(now.getTime() + 60_000);
     }
     // `saved` has the tables that the Python version changed. Every other one must be as it was.
     assert.deepEqual(tables(db), { ...before, ...part.saved });

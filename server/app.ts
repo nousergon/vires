@@ -13,12 +13,16 @@ import { log } from './log.ts';
 import { me } from './routes/me.ts';
 
 /** What a part of the app may use. A test puts its own in. */
-export type Outside = { db: Database; now: () => Date };
+export type Outside = { db: Database };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
 const parts = [me];
 
-export function createApp(config: Config, outside: Outside, version: string, keys?: JWTVerifyGetKey) {
+/** What this program is: its version, and the folder with the built screens that belong to it. */
+export type Program = { version: string; webFolder: string };
+
+export function createApp(config: Config, outside: Outside, program: Program, keys?: JWTVerifyGetKey) {
+  const { version, webFolder } = program;
   const api = new Hono<Signed>();
   api.use(async (c, next) => {
     const start = performance.now();
@@ -42,15 +46,15 @@ export function createApp(config: Config, outside: Outside, version: string, key
   app.get('/health', (c) => c.json({ status: 'ok', service: 'vires', version }));
   app.get('/app/version', async (c) => {
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return c.json({ buildId: await buildId(config.webFolder) });
+    return c.json({ buildId: await buildId(webFolder) });
   });
   app.route('/app/api', api);
   app.all('/app/api/*', (c) => c.notFound());
-  const files = serveStatic({ root: config.webFolder, rewriteRequestPath: (path) => path.slice('/app'.length) });
+  const files = serveStatic({ root: webFolder, rewriteRequestPath: (path) => path.slice('/app'.length) });
   // An older screen may ask for a file that is gone. The page in its place would be kept as that file.
   app.get('/app/assets/*', files, (c) => c.notFound());
   // The screens have addresses of their own, which the browser's part reads.
-  app.get('/app/*', files, async (c) => c.html(await readFile(join(config.webFolder, 'index.html'), 'utf8')));
+  app.get('/app/*', files, async (c) => c.html(await readFile(join(webFolder, 'index.html'), 'utf8')));
   return app;
 }
 

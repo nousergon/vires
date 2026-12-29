@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { z } from 'zod';
-import { openDatabase, row, transaction } from '../server/db.ts';
-import { CannotStart } from '../server/log.ts';
+import { createLocalJWKSet, errors } from 'jose';
+import { openDatabase } from '../server/db.ts';
 import { sampleApp, sampleDatabase, token } from './sample.ts';
 
 test('a token that is old, forged or for something else opens the data', async () => {
@@ -24,8 +22,17 @@ test('a token that is old, forged or for something else opens the data', async (
 });
 
 test('a failure of the sign-in service sends everyone to the sign-in page', async () => {
-  const ask = sampleApp({}, () => Promise.reject(new TypeError('fetch failed')));
-  assert.equal((await ask('/app/api/auth/me')).status, 503);
+  // Not reached, an answer that isn't a list of keys, and a list with a key that can't be used.
+  const broken = [
+    () => Promise.reject(new TypeError('fetch failed')),
+    () => Promise.reject(new errors.JWKSInvalid()),
+    createLocalJWKSet({ keys: [{ kty: 'OKP', crv: 'Ed25519', alg: 'EdDSA', x: 'AA' }] }),
+  ];
+  for (const keys of broken) assert.equal((await sampleApp({}, keys)('/app/api/auth/me')).status, 503);
+});
+
+test('a sign-in without an account gets the data of another', async () => {
+  assert.equal((await sampleApp()('/app/api/auth/me', { user: 'new' })).status, 403);
 });
 
 test('an unknown address of the API answers with the screens instead of an error', async () => {
@@ -34,59 +41,15 @@ test('an unknown address of the API answers with the screens instead of an error
   assert.deepEqual(await answer.json(), { detail: 'Not Found' });
 });
 
-test('a start on a missing file, or on older or newer tables, looks healthy or makes a file', () => {
+test('a server with a missing file or without a table or column that it needs looks healthy', () => {
   const folder = mkdtempSync(join(tmpdir(), 'vires-'));
   const file = join(folder, 'vires.db');
-  const refused = () => assert.throws(() => openDatabase(file), CannotStart);
-  refused();
+  assert.throws(() => openDatabase(file));
   assert.equal(existsSync(file), false);
-  const db = new DatabaseSync(file);
-  refused();
-  // The sample has the tables of the newest migration, so this also finds a TABLES that was forgotten.
-  db.exec(readFileSync('test/answers/sample.sql', 'utf8'));
-  openDatabase(file).close();
-  db.exec("UPDATE alembic_version SET version_num = 'other'");
-  refused();
-  db.exec('DELETE FROM alembic_version');
-  refused();
-  db.close();
   rmSync(folder, { recursive: true });
-});
-
-test('someone signs in for the first time and gets an error, a second account or the data of another', async () => {
-  const db = sampleDatabase();
-  const ask = sampleApp({ db });
-  const me = async (init: Parameters<typeof ask>[1]) => {
-    const answer = await ask('/app/api/auth/me', init);
-    return [answer.status, await answer.json()];
-  };
-  const fresh = [200, { email: 'new@example.com', display_name: null, is_admin: false }];
-  assert.deepEqual(await me({ user: 'new' }), fresh);
-  assert.deepEqual(await me({ user: 'new' }), fresh);
-  assert.deepEqual(
-    db
-      .prepare(
-        "SELECT t.name, u.created_at FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE email = 'new@example.com'",
-      )
-      .all()
-      .map((row) => ({ ...row })),
-    [{ name: 'new@example.com', created_at: '2028-05-10 09:00:00.000000' }],
-  );
-  // An account from before the shared sign-in has only an email. It is linked once.
-  db.exec("UPDATE users SET identity_user_id = NULL WHERE id = 'two'");
-  const two = { token: await token('other', { email: 'Two@Example.com' }) };
-  assert.deepEqual(await me(two), [200, { email: 'two@example.com', display_name: 'User two', is_admin: false }]);
-  assert.equal((await me({ token: await token('third', { email: 'two@example.com' }) }))[0], 409);
-});
-
-test('half of a failed change stays saved', () => {
-  const db = sampleDatabase();
-  assert.throws(() =>
-    transaction(db, () => {
-      db.exec("UPDATE users SET display_name = 'changed'");
-      throw new Error('second half');
-    }),
-  );
-  const name = row(db, z.object({ display_name: z.string() }), "SELECT display_name FROM users WHERE id = 'one'");
-  assert.equal(name?.display_name, 'User one');
+  for (const damage of ['ALTER TABLE users RENAME TO other', 'ALTER TABLE users RENAME COLUMN is_admin TO other']) {
+    const db = sampleDatabase();
+    db.exec(damage);
+    assert.throws(() => sampleApp({ db }), { code: 'ERR_SQLITE_ERROR' });
+  }
 });

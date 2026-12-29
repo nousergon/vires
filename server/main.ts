@@ -1,13 +1,17 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
-import { readConfig } from './config.ts';
+import { CannotStart, readConfig } from './config.ts';
 import { openDatabase } from './db.ts';
-import { CannotStart, log } from './log.ts';
+import { log } from './log.ts';
 
 /** The build puts the release's version here. */
 declare const __VERSION__: string | undefined;
-const version = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0';
+const built = typeof __VERSION__ === 'string';
+const version = built ? __VERSION__ : '0.0.0';
+// Beside this file, not a setting: a wrong folder would show its files to everyone.
+const webFolder = join(import.meta.dirname, built ? '../web' : '../web/dist');
 
 try {
   start();
@@ -20,7 +24,7 @@ function start() {
   if (existsSync('.env')) process.loadEnvFile('.env');
   const config = readConfig(process.env);
   const db = openDatabase(config.databaseFile);
-  const app = createApp(config, { db, now: () => new Date() }, version);
+  const app = createApp(config, { db }, { version, webFolder });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, () =>
     log('started', { version, port: config.port }),
   );
@@ -36,8 +40,15 @@ function start() {
 }
 
 function failed(error: unknown) {
-  log('not started', { reason: error instanceof CannotStart ? error.message : 'unexpected', error: kind(error) });
+  log('not started', { reason: reason(error), error: kind(error) });
   process.exitCode = 1;
+}
+
+function reason(error: unknown): string {
+  if (error instanceof CannotStart) return error.message;
+  if (kind(error) === 'ERR_SQLITE_ERROR')
+    return 'The database is missing or older than this version. Run the migrations.';
+  return 'unexpected';
 }
 
 /** `EADDRINUSE` for a taken port. Never the message, which can hold a path or a value. */

@@ -6,6 +6,3 @@ const run = randomUUID();
 export function log(step: string, facts: Record<string, string | number | boolean | null> = {}): void {
   console.log(JSON.stringify({ time: new Date().toISOString(), run, step, ...facts }));
 }
-
-/** Why the server can't start, in words of ours that the log may show. */
-export class CannotStart extends Error {}
