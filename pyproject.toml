@@ -62,8 +62,8 @@ path = "api/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["api"]
-# The built PWA, which only a release build puts there.
-artifacts = ["api/web"]
+# The built PWA and the TypeScript server, which only a release build puts there.
+artifacts = ["api/web", "api/server"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "alembic.ini" = "api/migrations/alembic.ini"

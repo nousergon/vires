@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 
 concurrency:
@@ -51,50 +52,27 @@ jobs:
           path: coverage.xml
           retention-days: 1
 
+  # Everything in TypeScript: the server and the screens.
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Skip if web/ not present
-        id: guard
-        run: |
-          if [ -f package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: steps.guard.outputs.present == 'true'
         with:
           node-version: "24"
-
-      - name: Install
-        if: steps.guard.outputs.present == 'true'
-        run: npm ci
-
-      - name: Lint
-        if: steps.guard.outputs.present == 'true'
-        run: npm run lint
-
-      - name: Test (with coverage gate, thresholds in vitest.config)
-        if: steps.guard.outputs.present == 'true'
-        run: npm run test -- --coverage
-
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Lint, types, tests with the coverage gate of vitest.config, and the build.
+      - run: npm run check
       - name: Upload frontend coverage
-        if: steps.guard.outputs.present == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-frontend
           path: web/coverage/cobertura-coverage.xml
           retention-days: 1
 
-      - name: Typecheck + build
-        if: steps.guard.outputs.present == 'true'
-        run: npm run build
-
-  # The release candidate: the app with its built PWA and its migrations in one wheel, and the lock
+  # The release candidate: the app with its built PWA, both servers and its migrations in one wheel, and the lock
   # of everything a host installs, from uv.lock. A host installs the lock with `pip install --no-deps
   # --require-hashes` (nousergon_lib.host_release), so it must hold every dependency and then this
   # wheel at its release URL. The complete lock is installed here the same way, with only the wheel's
@@ -113,11 +91,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
-      - name: Build the PWA
-        working-directory: web
-        run: |
-          npm ci
-          npm run build
+      - run: npm ci --ignore-scripts
       - name: Build the wheel, export the host lock and install the lock hash-checked
         id: candidate
         run: |
@@ -129,7 +103,9 @@ jobs:
           lock=$(jq -r .host_lock <<< "$meta")
           requirement=$(jq -r .requirement <<< "$meta")
           "$bin/nousergon-release-channel" ensure-version-anchor
-          "$bin/hatchling" version "$("$bin/python" -m setuptools_scm)"
+          version=$("$bin/python" -m setuptools_scm)
+          "$bin/hatchling" version "$version"
+          VIRES_VERSION="$version" npm run build
           cp -r web/dist api/web
           "$bin/python" -m pip wheel --quiet --no-deps --wheel-dir candidate .
           "$bin/uv" export --quiet --frozen --no-dev --extra host --no-emit-project --no-header -o candidate/host-deps.txt
@@ -168,6 +144,13 @@ jobs:
           curl -fsS http://127.0.0.1:8530/app/version | jq -e '.buildId != "unknown"'
           curl -fsS http://127.0.0.1:8530/app/ | grep -q '<div id="root">'
           kill %1
+          # The TypeScript server answers the same from the same release and the same database.
+          VIRES_PORT=8531 node "$package/server/main.mjs" &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8531/health | jq -e --arg v "$VERSION" '.version == $v'
+          curl -fsS http://127.0.0.1:8531/app/version | jq -e '.buildId != "unknown"'
+          curl -fsS http://127.0.0.1:8531/app/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8531/app/api/auth/me)" = 401
+          kill %2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:

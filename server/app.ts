@@ -1,0 +1,62 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { matchedRoutes } from 'hono/route';
+import type { JWTVerifyGetKey } from 'jose';
+import { z } from 'zod';
+import { type Signed, signedIn } from './auth.ts';
+import type { Config } from './config.ts';
+import type { Database } from './db.ts';
+import { log } from './log.ts';
+import { me } from './routes/me.ts';
+
+/** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
+const parts = [me];
+
+export function createApp(config: Config, db: Database, keys: JWTVerifyGetKey, version: string) {
+  const api = new Hono<Signed>();
+  api.use(async (c, next) => {
+    const start = performance.now();
+    await next();
+    const ms = Math.round(performance.now() - start);
+    // The pattern of the address, not the address, which can hold what someone typed.
+    const route = matchedRoutes(c).find(({ path }) => path.startsWith('/app/api/') && !path.endsWith('*'));
+    log('request', { method: c.req.method, route: route?.path ?? 'unknown', status: c.res.status, ms });
+  });
+  api.use(signedIn(config, db, keys));
+  for (const part of parts) api.route('/', part(db));
+
+  const app = new Hono();
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return c.json({ detail: error.message }, error.status);
+    if (error instanceof z.ZodError) return c.json({ detail: z.prettifyError(error) }, 422);
+    log('failed', { method: c.req.method, error: error.name, at: error.stack?.split('\n')[1]?.trim() ?? '' });
+    return c.json({ detail: 'Something went wrong' }, 500);
+  });
+  app.notFound((c) => c.json({ detail: 'Not Found' }, 404));
+  app.get('/health', (c) => c.json({ status: 'ok', service: 'vires', version }));
+  app.get('/app/version', async (c) => {
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ buildId: await buildId(config.webFolder) });
+  });
+  app.route('/app/api', api);
+  app.all('/app/api/*', (c) => c.notFound());
+  const files = serveStatic({ root: config.webFolder, rewriteRequestPath: (path) => path.slice('/app'.length) });
+  // An older screen may ask for a file that is gone. The page in its place would be kept as that file.
+  app.get('/app/assets/*', files, (c) => c.notFound());
+  // The screens have addresses of their own, which the browser's part reads.
+  app.get('/app/*', files, async (c) => c.html(await readFile(join(config.webFolder, 'index.html'), 'utf8')));
+  return app;
+}
+
+/** Tells an open screen that a newer one is out. */
+async function buildId(webFolder: string): Promise<string> {
+  try {
+    const file: unknown = JSON.parse(await readFile(join(webFolder, 'version.json'), 'utf8'));
+    return z.object({ buildId: z.string().min(1) }).parse(file).buildId;
+  } catch {
+    return 'unknown';
+  }
+}

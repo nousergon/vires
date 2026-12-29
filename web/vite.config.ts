@@ -26,7 +26,7 @@ function resolveBuildId(): string {
 
 const BUILD_ID = resolveBuildId()
 
-// Emit dist/version.json at build time so the FastAPI backend has a file to
+// Emit dist/version.json at build time so the server has a file to
 // read the deployed build-id from. Kept out of the SW precache (it's .json, not
 // in Workbox's default glob) — but the client never fetches this file directly
 // anyway; it fetches the backend's /version route.
@@ -95,6 +95,16 @@ export default defineConfig({
         // Background-Sync 'sync' event for the queued-writes replay
         // — independent of push.
         importScripts: ['/app/push-sw.js', '/app/sync-sw.js'],
+        // Without the page and its code in the list, the app doesn't open offline. The plugin only
+        // warns about that, and nobody saw it from 2026-11-01 to 2026-12-29.
+        manifestTransforms: [
+          (manifest) => {
+            for (const needed of [/^index\.html$/, /^assets\/index-.*\.js$/, /^assets\/index-.*\.css$/])
+              if (!manifest.some(({ url }) => needed.test(url)))
+                throw new Error(`The offline app misses ${needed}`)
+            return { manifest }
+          },
+        ],
         // App shell offline; API GETs cached network-first so history is
         // viewable offline (writes still need connectivity — MVP).
         // `cacheableResponse` restricts what NetworkFirst is allowed to cache
@@ -118,6 +128,8 @@ export default defineConfig({
     }),
   ],
   server: {
+    // `shared` is beside this folder.
+    fs: { allow: ['..'] },
     proxy: {
       '/app/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/health': { target: 'http://127.0.0.1:8000', changeOrigin: true },

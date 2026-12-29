@@ -28,7 +28,7 @@ updates:
       semver-major-days: 30
 
   - package-ecosystem: npm
-    directory: "/web"
+    directory: "/"
     schedule:
       interval: weekly
     groups:
