@@ -27,7 +27,6 @@ let backend: QueueBackend
 beforeEach(() => {
   backend = memBackend()
   setOnline(true)
-  // Background Sync + SW absent in jsdom → registerSync() short-circuits false.
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -137,15 +136,23 @@ describe('drainQueue', () => {
     expect(res.remaining).toBe(1)
   })
 
-  it('drops a write after MAX_ATTEMPTS so a poison entry cannot wedge the queue', async () => {
+  it('drops only a set that the server refuses for good', async () => {
     setOnline(false)
-    await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('400'))
-    // Force the entry to the edge of the attempt cap.
-    const [e] = await listPending(backend)
-    await backend.put({ ...e, attempts: 11, nextAttemptAt: 0 }) // MAX_ATTEMPTS = 12
-    const res = await drainQueue(2_000_000, backend)
-    expect(res.dropped).toBe(1)
-    expect(await count(backend)).toBe(0)
+    const logSet = vi.spyOn(api, 'logSet')
+    for (const [message, left] of [
+      ['Failed to fetch', 1],
+      ['401: Not authenticated', 1],
+      ['429: Too many', 1],
+      ['503: Down', 1],
+      ['404: Workout not found', 0],
+    ] as const) {
+      await backend.clear()
+      await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
+      const [e] = await listPending(backend)
+      await backend.put({ ...e, attempts: 40 })
+      logSet.mockRejectedValue(new Error(message))
+      await drainQueue(Date.now(), backend)
+      expect(await count(backend), message).toBe(left)
+    }
   })
 })

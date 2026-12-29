@@ -89,11 +89,17 @@ describe('SettingsPage', () => {
 
   it('shows the logged-in account and logs out', async () => {
     mockApis()
-    signOut.mockResolvedValue(undefined as never)
+    signOut.mockResolvedValueOnce({ data: null, error: { status: 0, statusText: '' } } as never)
+    signOut.mockResolvedValue({ data: { success: true }, error: null } as never)
     renderWithProviders(<SettingsPage />)
     expect(await screen.findByText('brian@example.com')).toBeInTheDocument()
     expect(screen.getByText(/admin/)).toBeInTheDocument()
+    localStorage.setItem('body weight', '80')
     fireEvent.click(screen.getByText('Log out'))
-    await waitFor(() => expect(signOut).toHaveBeenCalled())
+    // Without a connection the session stays open, so nothing may look logged out.
+    expect(await screen.findByText(/still logged in/)).toBeInTheDocument()
+    expect(localStorage.getItem('body weight')).toBe('80')
+    fireEvent.click(screen.getByText('Log out'))
+    await waitFor(() => expect(localStorage.getItem('body weight')).toBeNull())
   })
 })

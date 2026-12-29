@@ -7,6 +7,7 @@
 // expiry; refreshed off the still-live session cookie.
 
 import { AUTH_URL } from './authClient'
+import { keepFor } from './kept'
 
 let cached: { value: string; exp: number } | null = null
 let failedAt = 0
@@ -27,7 +28,10 @@ export async function getIdentityToken(): Promise<string | null> {
     const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
     if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
     const { token } = (await res.json()) as { token: string }
-    const exp = (JSON.parse(atob(token.split('.')[1])) as { exp: number }).exp
+    const payload = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
+    const { exp, sub } = JSON.parse(atob(payload)) as { exp: number; sub: string }
+    // The page itself still shows the other person's data.
+    if (await keepFor(sub)) window.location.reload()
     cached = { value: token, exp }
     return token
   } catch {
@@ -39,9 +43,4 @@ export async function getIdentityToken(): Promise<string | null> {
     failedAt = now
     return null
   }
-}
-
-export function clearIdentityToken(): void {
-  cached = null
-  failedAt = 0
 }

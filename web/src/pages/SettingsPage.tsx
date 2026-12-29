@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { clearIdentityToken } from '../lib/identityToken'
+import { forget } from '../lib/kept'
+import { count } from '../lib/setQueue'
+import { drainQueue } from '../lib/setSync'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { requestNotificationPermission } from '../lib/timer'
@@ -141,17 +142,21 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
-  const nav = useNavigate()
   const logout = useMutation({
     mutationFn: async () => {
-      // Sign-out lives entirely on the shared nousergon-auth service since
-      // the phase-2 cutover retired the legacy vires_session
-      // cookie/endpoint; still clear the locally cached identity token so a
-      // stale one can't be reused before the next probe re-fetches it.
-      await authClient.signOut().catch(() => {})
-      clearIdentityToken()
+      // The sets that still wait to be sent go away with everything else.
+      if (globalThis.indexedDB) {
+        await drainQueue()
+        const waiting = await count()
+        if (waiting && !confirm(`${waiting} logged sets aren't sent yet and would be lost. Log out anyway?`)) return
+      }
+      // While the session is open, the next person would be signed in as this one.
+      const { error } = await authClient.signOut()
+      if (error) throw new Error('The session is still open')
+      await forget()
+      // A new page, so that nothing of this one stays in memory.
+      window.location.replace('/app/login')
     },
-    onSuccess: () => nav('/login', { replace: true }),
   })
 
   if (!me) return null
@@ -171,6 +176,7 @@ function Account() {
       >
         Log out
       </Button>
+      {logout.isError && <p className="text-sm text-red-400">You are still logged in. Check the connection and try again.</p>}
     </Card>
   )
 }

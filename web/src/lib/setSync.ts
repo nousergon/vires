@@ -1,13 +1,8 @@
-// Offline-first set-logging write path + replay.
+// Logging a set, also without a connection.
 //
-// logSetOfflineFirst(): mint a client UUID, POST immediately when online; on
-// offline OR a failed POST, park the write in IndexedDB and register a
-// Background-Sync tag so the service worker drains it when connectivity
-// returns. drainQueue() is the replay engine — used by the online-event
-// fallback here (browsers without Background Sync) and importable by the SW.
-//
-// Append-wins on the client UUID: the server
-// dedupes on client_uuid, so replaying an already-landed write is a safe no-op.
+// logSetOfflineFirst() gives the set an id and sends it. If that fails, the set waits in IndexedDB, and drainQueue() sends
+// it when the app opens or the connection is back. The server knows the id, so a set that arrives twice is saved once.
+// Only the page sends: the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
 import {
@@ -15,12 +10,9 @@ import {
   listPending,
   markFailed,
   remove,
-  MAX_ATTEMPTS,
   type PendingSet,
   type QueueBackend,
 } from './setQueue'
-
-export const SYNC_TAG = 'vires-set-sync'
 
 export interface LogSetBody {
   reps?: number | null
@@ -58,26 +50,9 @@ function online(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-// Ask the browser to replay the queue when it next has connectivity. Best
-// effort: returns false (so the caller can fall back to the online event) when
-// Background Sync is unavailable or registration fails.
-export async function registerSync(): Promise<boolean> {
-  try {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false
-    const reg = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
-      sync?: { register(tag: string): Promise<void> }
-    }
-    if (!reg.sync) return false
-    await reg.sync.register(SYNC_TAG)
-    return true
-  } catch {
-    return false
-  }
-}
-
 // Log a set, offline-first. When online, POSTs immediately (carrying the UUID
 // so a later manual retry is still idempotent). When offline or the POST fails,
-// enqueues + registers background-sync and returns queued:true so the UI can
+// enqueues and returns queued:true so the UI can
 // show the set as pending rather than erroring.
 export async function logSetOfflineFirst(
   sessionId: number,
@@ -107,15 +82,16 @@ export async function logSetOfflineFirst(
     nextAttemptAt: 0,
   }
   await enqueue(entry, backend)
-  await registerSync()
   return { queued: true }
 }
 
-// Replay every due pending write. Returns counts for logging/observability.
-// - success (2xx, incl. the server's idempotent-dedup response) → remove entry
-// - failure → bounded exponential backoff via markFailed; drop once MAX_ATTEMPTS
-//   is exhausted so a permanently-rejected write can't wedge the queue.
-// Entries whose nextAttemptAt is in the future are skipped this pass.
+// Send every waiting set that is due.
+// - saved: it leaves the queue
+// - refused for good (the workout is gone, the values are wrong): it leaves too, or it would be sent forever
+// - anything else (no connection, not signed in, server down): it waits longer each time, and is never given up
+// api.ts starts an error with the status. 401, 408 and 429 pass.
+const REFUSED = /^4(?!01|08|29)\d\d:/
+
 export async function drainQueue(
   now: number = Date.now(),
   backend?: QueueBackend,
@@ -131,15 +107,13 @@ export async function drainQueue(
       await api.logSet(entry.sessionId, entry.seId, entry.body)
       await remove(entry.clientUuid, backend)
       synced++
-    } catch {
-      const updated = await markFailed(entry, now, backend)
-      if (updated.attempts >= MAX_ATTEMPTS) {
+    } catch (error) {
+      if (error instanceof Error && REFUSED.test(error.message)) {
         await remove(entry.clientUuid, backend)
         dropped++
-        console.warn(
-          `[vires] dropping set ${entry.clientUuid} after ${updated.attempts} failed sync attempts`,
-        )
+        console.warn(`[vires] the server refused set ${entry.clientUuid}: ${error.message}`)
       } else {
+        await markFailed(entry, now, backend)
         failed++
       }
     }
@@ -149,13 +123,13 @@ export async function drainQueue(
   return { synced, failed, dropped, remaining }
 }
 
-// Fallback for browsers without the Background Sync API: replay the queue when
-// the tab regains connectivity. Idempotent to attach; call once at startup.
+// Sends what waits, now and whenever the connection is back. Call once at startup.
 let onlineListenerAttached = false
 export function installOnlineReplay(): void {
   if (onlineListenerAttached) return
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
   onlineListenerAttached = true
+  if (globalThis.indexedDB) void drainQueue().catch(() => {})
   window.addEventListener('online', () => {
     void drainQueue().catch(() => {})
   })

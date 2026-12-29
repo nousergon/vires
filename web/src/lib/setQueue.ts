@@ -3,8 +3,8 @@
 // DESIGN — append-wins with client-generated set UUIDs:
 // every logged set is an immutable append keyed by a client-minted
 // `crypto.randomUUID()`. While offline (or when an online POST fails) the write
-// is parked here in IndexedDB; on reconnect the service worker / online-event
-// fallback replays each entry, and the server dedupes on the UUID so a replay
+// is parked here in IndexedDB; on reconnect the page
+// replays each entry, and the server dedupes on the UUID so a replay
 // is idempotent (near-conflict-free by construction for an append-only log).
 //
 // The store is abstracted behind a tiny async KV `QueueBackend` so the same
@@ -147,10 +147,7 @@ export async function clearQueue(backend: QueueBackend = defaultBackend()): Prom
   await backend.clear()
 }
 
-// Bounded exponential backoff for a failed replay: 1s, 2s, 4s … capped at 5min.
-// Also caps total attempts so a permanently-rejected write can't wedge the
-// queue forever — after MAX_ATTEMPTS the entry is dropped by the drainer.
-export const MAX_ATTEMPTS = 12
+// A set that couldn't be sent waits 1 s, 2 s, 4 s and so on, at most 5 minutes.
 const BASE_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 5 * 60_000
 
@@ -158,8 +155,7 @@ export function backoffMs(attempts: number): number {
   return Math.min(BASE_BACKOFF_MS * 2 ** Math.max(0, attempts - 1), MAX_BACKOFF_MS)
 }
 
-// Record a failed attempt: bump the counter and push out nextAttemptAt. Returns
-// the updated entry (persisted). The caller decides whether MAX_ATTEMPTS is hit.
+// Record a failed attempt: bump the counter and push out nextAttemptAt.
 export async function markFailed(
   entry: PendingSet,
   now: number = Date.now(),

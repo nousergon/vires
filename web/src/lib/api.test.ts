@@ -7,7 +7,6 @@ import { getIdentityToken } from './identityToken'
 // Authorization header attaches.
 vi.mock('./identityToken', () => ({
   getIdentityToken: vi.fn().mockResolvedValue(null),
-  clearIdentityToken: vi.fn(),
 }))
 
 function mockFetch(opts: { ok?: boolean; status?: number; statusText?: string; json?: unknown } = {}) {

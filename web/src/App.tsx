@@ -66,8 +66,7 @@ export default function App() {
   // the "auto" in autoUpdate.
   useRegisterSW({ immediate: true })
 
-  // Fallback replay for browsers without the Background Sync API: drain the
-  // offline set-log queue whenever the tab regains connectivity.
+  // Sends the sets that were logged without a connection.
   // Idempotent — safe to call on every mount.
   useEffect(() => {
     installOnlineReplay()
