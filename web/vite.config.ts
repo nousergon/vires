@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { API_CACHE } from './src/lib/offline.ts'
 
 // Build-id for the SW-independent staleness check. CI passes the
 // deploy SHA as VITE_BUILD_ID; otherwise fall back to the current git short SHA
@@ -118,7 +119,7 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.startsWith('/app/api/'),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'vires-api',
+              cacheName: API_CACHE,
               networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [200] },
             },

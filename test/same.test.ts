@@ -36,6 +36,7 @@ for (const name of BUILT) {
     const part = parts.find(({ part }) => part === name);
     assert.ok(part, `requests.json has no part ${name}`);
     const db = sampleDatabase();
+    const before = tables(db);
     let now = start;
     const ask = sampleApp({ db, now: () => now });
     for (const { method, path, body, user, status, answer } of part.requests) {
@@ -47,12 +48,25 @@ for (const name of BUILT) {
       if (answer !== undefined) assert.deepEqual(JSON.parse(text), answer, where);
       now = new Date(now.getTime() + 60_000);
     }
-    for (const [table, rows] of Object.entries(part.saved))
-      assert.deepEqual(saved(db, table), rows, `the table ${table}`);
+    // `saved` has the tables that the Python version changed. Every other one must be as it was.
+    const after = tables(db);
+    for (const table of Object.keys(after))
+      assert.deepEqual(after[table], part.saved[table] ?? before[table], `the table ${table}`);
   });
 }
 
-function saved(db: Database, table: string) {
+/** Every table with its rows. The search index makes tables of its own, which only it understands. */
+function tables(db: Database): Record<string, Record<string, unknown>[]> {
+  const names = db
+    .prepare(
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite_%'",
+    )
+    .all()
+    .map(({ name }) => String(name));
+  return Object.fromEntries(names.map((name) => [name, content(db, name)]));
+}
+
+function content(db: Database, table: string) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
   const json = columns.filter(({ type }) => type === 'JSON').map(({ name }) => String(name));
   const all = table === 'exercises_fts' ? 'rowid, *' : '*';
