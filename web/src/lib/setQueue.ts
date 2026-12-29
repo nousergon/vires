@@ -2,9 +2,8 @@
 //
 // DESIGN — append-wins with client-generated set UUIDs:
 // every logged set is an immutable append keyed by a client-minted
-// `crypto.randomUUID()`. While offline (or when an online POST fails) the write
-// is parked here in IndexedDB; the page
-// replays each entry later, and the server dedupes on the UUID so a replay
+// `crypto.randomUUID()`. It is stored here before it is sent, and leaves when
+// the server has it. The page replays what is left, and the server dedupes on the UUID so a replay
 // is idempotent (near-conflict-free by construction for an append-only log).
 //
 // The store is abstracted behind a tiny async KV `QueueBackend` so the same
@@ -29,6 +28,8 @@ export interface PendingSet {
   }
   // For the order.
   enqueuedAt: number
+  // The server won't ever take it. It stays until the user has seen that (components/WaitingSets.tsx).
+  refused?: true
 }
 
 // Minimal async key/value surface the queue needs. Keys are clientUuid.

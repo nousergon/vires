@@ -44,6 +44,17 @@ describe('req helper', () => {
     await expect(api.getMe()).rejects.toThrow('503')
   })
 
+  it('keeps the answers of an ended session for use without a connection', async () => {
+    const forget = vi.fn()
+    vi.stubGlobal('caches', { delete: forget })
+    mockFetch({ ok: false, status: 503 })
+    await expect(api.getMe()).rejects.toThrow('503')
+    expect(forget).not.toHaveBeenCalled()
+    mockFetch({ ok: false, status: 401 })
+    await expect(api.getMe()).rejects.toThrow('401')
+    expect(forget).toHaveBeenCalledWith('vires-api')
+  })
+
   it('falls back to statusText when the error body is not JSON', async () => {
     const f = vi.fn().mockResolvedValue({
       ok: false,

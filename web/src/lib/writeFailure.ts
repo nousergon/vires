@@ -21,7 +21,7 @@ export function reportWriteFailure(action: string, err: unknown): void {
   const raw = err instanceof Error ? err.message : String(err)
   // req() formats errors as "<status>: <detail>"; the status is noise here.
   const detail = raw.replace(/^\d+:\s*/, '')
-  console.error(`vires: ${action} failed`, raw.match(/^\d+/)?.[0] ?? '')
+  console.error(`vires: ${action} failed`, err)
   alert(`Couldn't ${action}: ${detail}\n\nNothing was saved — try again.`)
 }
 

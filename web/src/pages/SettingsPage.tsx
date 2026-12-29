@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
+import { api, forgetAnswers, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { API_CACHE } from '../lib/apiCache'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { requestNotificationPermission } from '../lib/timer'
@@ -141,11 +140,13 @@ export default function SettingsPage() {
 function Account() {
   const { me } = useAuth()
   const logout = useMutation({
+    // Without a connection, say so now instead of logging out later.
+    networkMode: 'always',
     mutationFn: async () => {
-      // The session belongs to the shared sign-in service.
-      await authClient.signOut().catch(() => {})
-      // The app opens without a connection, and would show these answers to whoever has the phone.
-      await globalThis.caches?.delete(API_CACHE)
+      // The session belongs to the shared sign-in service. As long as it is open, the app signs in by itself.
+      const { error } = await authClient.signOut()
+      if (error) throw new Error('The session is still open')
+      await forgetAnswers()
       // A new page, so that nothing of this one stays in memory.
       window.location.replace('/app/login')
     },
@@ -168,6 +169,9 @@ function Account() {
       >
         Log out
       </Button>
+      {logout.isError && (
+        <p className="text-sm text-red-400">You are still logged in. Check the connection and try again.</p>
+      )}
     </Card>
   )
 }

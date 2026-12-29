@@ -76,6 +76,21 @@ describe('logSetOfflineFirst', () => {
     expect(pending[0].body.client_uuid).toBe(pending[0].clientUuid)
   })
 
+  it('an ended session leaves the page before the set is stored', async () => {
+    vi.spyOn(api, 'logSet').mockImplementation(async () => {
+      expect(await count(backend)).toBe(1)
+      throw new Error('401: Not authenticated')
+    })
+    expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(true)
+    expect(await count(backend)).toBe(1)
+  })
+
+  it('says "waiting" for a set that is nowhere', async () => {
+    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('503: Down'))
+    const full = { ...backend, put: () => Promise.reject(new Error('no space')) }
+    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, full)).rejects.toThrow("can't store it")
+  })
+
   it('says "saved" for a set that the server refuses', async () => {
     vi.spyOn(api, 'logSet').mockRejectedValue(new Error('404: Workout not found'))
     await expect(logSetOfflineFirst(1, 2, { reps: 5 }, backend)).rejects.toThrow('the workout is gone')
@@ -96,7 +111,6 @@ describe('sending the sets that wait', () => {
   afterEach(() => {
     stop()
     vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   async function waitingSet() {
@@ -106,9 +120,6 @@ describe('sending the sets that wait', () => {
   }
 
   it('loses a set that the server could still take, or sends a refused one forever', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const told = vi.fn()
-    vi.stubGlobal('alert', told)
     const logSet = vi.spyOn(api, 'logSet')
     for (const [message, left] of [
       ['Failed to fetch', 1],
@@ -122,9 +133,12 @@ describe('sending the sets that wait', () => {
       await waitingSet()
       logSet.mockRejectedValue(new Error(message))
       await drainQueue(backend)
-      expect(await count(backend), message).toBe(left)
-      expect(told, message).toHaveBeenCalledTimes(1 - left)
-      told.mockClear()
+      // A refused one stays too, for the user to see, but isn't sent again.
+      const [kept] = await listPending(backend)
+      expect(!kept.refused, message).toBe(left === 1)
+      logSet.mockClear()
+      await drainQueue(backend)
+      expect(logSet, message).toHaveBeenCalledTimes(left)
     }
   })
 

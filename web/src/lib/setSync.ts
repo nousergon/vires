@@ -1,13 +1,12 @@
 // Logging a set, also without a connection.
 //
-// logSetOfflineFirst() gives the set an id and sends it. If that fails, the set waits in IndexedDB until drainQueue()
-// has sent it. The server knows the id, so a set that arrives twice is saved once.
+// logSetOfflineFirst() gives the set an id, stores it in IndexedDB and sends it. A set leaves the phone when the server
+// has it; drainQueue() sends the others again. The server knows the id, so a set that arrives twice is saved once.
 // Only the page sends: the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
 import { queryClient } from './queryClient'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
-import { reportWriteFailure } from './writeFailure'
 
 export interface LogSetBody {
   reps?: number | null
@@ -51,9 +50,7 @@ function refused(error: unknown): boolean {
 }
 const REFUSED = new Error('the workout is gone or a value is wrong.')
 
-// Log a set, offline-first. When online, POSTs immediately (carrying the UUID
-// so a later manual retry is still idempotent). When offline or the POST fails,
-// enqueues and returns queued:true. Throws when the server refuses the set.
+/** Stores a set and sends it. `queued` if it still waits on the phone. Throws when it is neither there nor on the server. */
 export async function logSetOfflineFirst(
   sessionId: number,
   seId: number,
@@ -61,48 +58,46 @@ export async function logSetOfflineFirst(
   backend?: QueueBackend,
 ): Promise<{ queued: boolean; set?: SetEntry }> {
   const clientUuid = newUuid()
-  const fullBody = { ...body, client_uuid: clientUuid }
-
-  if (online()) {
-    try {
-      const set = await api.logSet(sessionId, seId, fullBody)
-      return { queued: false, set }
-    } catch (error) {
-      if (refused(error)) throw REFUSED
-      // fall through to enqueue — network blip or server down mid-session
-    }
-  }
-
   const entry: PendingSet = {
     clientUuid,
     sessionId,
     seId,
-    body: fullBody,
+    body: { ...body, client_uuid: clientUuid },
     enqueuedAt: Date.now(),
   }
-  await enqueue(entry, backend)
+  // Before it is sent: an ended session or a closed page can stop everything after that.
+  const stored = await enqueue(entry, backend).then(
+    () => true,
+    () => false,
+  )
+  if (online()) {
+    try {
+      const set = await api.logSet(sessionId, seId, entry.body)
+      if (stored) await remove(clientUuid, backend)
+      return { queued: false, set }
+    } catch (error) {
+      if (refused(error)) {
+        if (stored) await remove(clientUuid, backend)
+        throw REFUSED
+      }
+    }
+  }
+  if (!stored) throw new Error("there is no connection, and this phone can't store it.")
   return { queued: true }
 }
 
-/**
- * Sends every waiting set once, the oldest first, and says how many the server took. Such a set leaves the queue.
- * One that the server refuses for good leaves it after the user has been told. Any other failure leaves it for next time.
- */
+/** Sends every waiting set once, the oldest first, and says how many the server took. */
 export async function drainQueue(backend?: QueueBackend): Promise<number> {
   let sent = 0
-  const lost: PendingSet[] = []
   for (const entry of await listPending(backend)) {
+    if (entry.refused) continue
     try {
       await api.logSet(entry.sessionId, entry.seId, entry.body)
       await remove(entry.clientUuid, backend)
       sent++
     } catch (error) {
-      if (refused(error)) lost.push(entry)
+      if (refused(error)) await enqueue({ ...entry, refused: true }, backend)
     }
-  }
-  if (lost.length) {
-    reportWriteFailure(`save ${lost.length} set(s) that waited for a connection`, REFUSED)
-    for (const entry of lost) await remove(entry.clientUuid, backend)
   }
   return sent
 }
@@ -118,8 +113,8 @@ export function installOnlineReplay(backend?: QueueBackend): () => void {
     try {
       // The pages, and the answers kept for use without a connection, don't have these sets yet.
       if (await drainQueue(backend)) await queryClient.invalidateQueries()
-    } catch (error) {
-      console.error('[vires] the waiting sets can\'t be read', error instanceof Error ? error.name : '')
+    } catch {
+      // WaitingSets.tsx reads the same store, and tells the user that it can't be read.
     } finally {
       sending = false
     }
