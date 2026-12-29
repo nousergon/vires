@@ -9,9 +9,9 @@ out-of-scope finding (name the vires-ops-I<N> it was filed as) or a cross-repo m
 Rules: nous-ergon-ops policies/change-control-policy.md § PR body requirements.
 
 Before opening, confirm (do not paste into the body):
-  - tests added/updated (backend tests/, frontend web/src/**/*.test.{ts,tsx})
-  - `uv run pytest --cov=api` and `npm run test -- --coverage` (in web/) pass; both coverage floors are ratchets, never lowered
-  - `uv run ruff check .` / `npm run lint` clean for touched files
+  - tests added/updated (Python tests/, TypeScript server test/, screens web/src/**/*.test.{ts,tsx})
+  - `uv run pytest --cov=api` and `npm run check` pass; both coverage floors are ratchets, never lowered
+  - `uv run ruff check .` clean for touched files
   - schema changes are an Alembic migration, never a hand-edit of vires.db; coverage badges stay CI-generated
 -->
 

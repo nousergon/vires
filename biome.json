@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "server/**",
+      "shared/**",
+      "scripts/*.ts",
+      "capacitor.config.ts",
+      "test/**",
+      "biome.json",
+      "package.json",
+      "tsconfig.json",
+      "!test/answers"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "linter": {
+    "rules": {
+      "nursery": { "noFloatingPromises": "error" },
+      "suspicious": { "noExplicitAny": "error" }
+    }
+  }
+}

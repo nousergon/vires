@@ -41,7 +41,8 @@ for this MVP, but the data model is built to receive it.
 
 ## Local development
 
-Requires [uv](https://docs.astral.sh/uv/) and Node 20+.
+Requires [uv](https://docs.astral.sh/uv/) and Node 24. The server is moving from Python to TypeScript;
+[ARCHITECTURE.md](ARCHITECTURE.md) says what is where.
 
 ```bash
 # Backend (Python 3.13)
@@ -51,7 +52,11 @@ uv run python -m api.db.seed       # seed the exercise catalog
 uv run uvicorn api.main:app --reload   # http://127.0.0.1:8000
 
 # Frontend
-cd web && npm install && npm run dev    # http://127.0.0.1:5173
+npm ci --ignore-scripts
+npm run dev                        # http://127.0.0.1:5173
+
+# The new server, on the same database (instead of uvicorn, or beside it with VIRES_PORT)
+VIRES_DEV_AUTH_BYPASS=true npm run dev:server
 ```
 
 Run tests + lint (the coach tests need [`gitleaks`](https://github.com/gitleaks/gitleaks) on the `PATH`):
@@ -59,6 +64,7 @@ Run tests + lint (the coach tests need [`gitleaks`](https://github.com/gitleaks/
 ```bash
 uv run pytest
 uv run ruff check .
+npm run check                      # the screens and the new server
 ```
 
 ## Install a release

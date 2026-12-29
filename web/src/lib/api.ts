@@ -1,6 +1,7 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import type { Me } from '../../../shared/me'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
@@ -661,13 +662,6 @@ export interface AilmentInput {
   onset_date?: string | null
   notes?: string | null
   initial_severity?: number | null
-}
-
-// ---- auth ------------------------------------------------------------------ //
-export interface Me {
-  email: string | null
-  display_name: string | null
-  is_admin: boolean
 }
 
 // ---- endpoints ------------------------------------------------------------ //

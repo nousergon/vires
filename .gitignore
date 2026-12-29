@@ -28,10 +28,10 @@ data/coach_cost.jsonl
 .fastembed_cache/
 
 # Node / web build
-web/node_modules/
 web/dist/
 # A release build (ci.yml, wheel)
 api/web/
+api/server/
 candidate/
 node_modules/
 .node/        # vendored Node runtime on the deploy box

@@ -1,0 +1,29 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+
+export type Database = DatabaseSync;
+
+/** Opens the file that the Python server made. A missing file is an error. */
+export function openDatabase(file: string): Database {
+  const address = pathToFileURL(file);
+  address.search = 'mode=rw'; // Without it, a missing file would be made.
+  return new DatabaseSync(address, { timeout: 5000 });
+}
+
+/**
+ * A question for one row. Ask for it once, when the server starts: SQLite then looks up every table and column in it,
+ * so a server with the wrong database doesn't start. A row that doesn't fit its shape is an error, never a guess.
+ */
+export function row<Shape extends z.ZodType>(db: Database, shape: Shape, sql: string) {
+  const statement = db.prepare(sql);
+  return (...values: SQLInputValue[]): z.output<Shape> | undefined => {
+    const found = statement.get(...values);
+    return found && shape.parse(found);
+  };
+}
+
+/** How SQLite holds what it has no type for, as the Python server writes it. */
+export const column = {
+  flag: z.union([z.literal(0), z.literal(1)]).transform((value) => value === 1),
+};

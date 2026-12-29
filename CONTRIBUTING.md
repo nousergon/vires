@@ -29,5 +29,5 @@ pull request.
 
 ## Development
 
-See `README.md` for local setup. Run the test suite (`uv run pytest`) and the
-linter (`uv run ruff check .`) before opening a PR; CI must be green.
+See `README.md` for local setup. Run the Python tests and linter
+(`uv run pytest`, `uv run ruff check .`) and `npm run check` before opening a PR; CI must be green.

@@ -26,7 +26,7 @@ function resolveBuildId(): string {
 
 const BUILD_ID = resolveBuildId()
 
-// Emit dist/version.json at build time so the FastAPI backend has a file to
+// Emit dist/version.json at build time so the server has a file to
 // read the deployed build-id from. Kept out of the SW precache (it's .json, not
 // in Workbox's default glob) — but the client never fetches this file directly
 // anyway; it fetches the backend's /version route.
@@ -118,6 +118,8 @@ export default defineConfig({
     }),
   ],
   server: {
+    // Only these, never the folder above: a developer's database and `.env` are there.
+    fs: { allow: ['.', '../shared', '../node_modules'] },
     proxy: {
       '/app/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/health': { target: 'http://127.0.0.1:8000', changeOrigin: true },
