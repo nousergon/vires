@@ -6,6 +6,7 @@
       "server/**",
       "shared/**",
       "scripts/*.ts",
+      "capacitor.config.ts",
       "test/**",
       "biome.json",
       "package.json",
