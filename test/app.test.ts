@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -34,21 +34,22 @@ test('an unknown address of the API answers with the screens instead of an error
   assert.deepEqual(await answer.json(), { detail: 'Not Found' });
 });
 
-test('a start on a missing, empty or older database looks healthy, or makes a file', () => {
+test('a start on a missing file, or on older or newer tables, looks healthy or makes a file', () => {
   const folder = mkdtempSync(join(tmpdir(), 'vires-'));
   const file = join(folder, 'vires.db');
-  assert.throws(() => openDatabase(file), CannotStart);
+  const refused = () => assert.throws(() => openDatabase(file), CannotStart);
+  refused();
   assert.equal(existsSync(file), false);
   const db = new DatabaseSync(file);
-  db.exec(
-    "CREATE TABLE alembic_version (version_num); INSERT INTO alembic_version VALUES ('x'); CREATE TABLE users (id)",
-  );
-  assert.throws(() => openDatabase(file), CannotStart);
-  db.exec('ALTER TABLE users ADD COLUMN identity_user_id; DELETE FROM alembic_version');
-  assert.throws(() => openDatabase(file), CannotStart);
-  db.exec("INSERT INTO alembic_version VALUES ('x')");
-  db.close();
+  refused();
+  // The sample has the tables of the newest migration, so this also finds a TABLES that was forgotten.
+  db.exec(readFileSync('test/answers/sample.sql', 'utf8'));
   openDatabase(file).close();
+  db.exec("UPDATE alembic_version SET version_num = 'other'");
+  refused();
+  db.exec('DELETE FROM alembic_version');
+  refused();
+  db.close();
   rmSync(folder, { recursive: true });
 });
 

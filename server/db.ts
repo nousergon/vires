@@ -5,21 +5,24 @@ import { CannotStart } from './log.ts';
 
 export type Database = DatabaseSync;
 
-/** Opens the file that the Python server made. A missing, empty or older file stops the start. */
+/** The migration of Alembic that this server is written for. A change that adds a migration writes its number here. */
+const TABLES = 'e5f6a7b8c9d0';
+
+/** Opens the file that the Python server made. A missing file, or one with other tables, stops the start. */
 export function openDatabase(file: string): Database {
   const address = pathToFileURL(file);
   address.search = 'mode=rw'; // Without it, a missing file would be made.
   try {
     const db = new DatabaseSync(address, { timeout: 5000 });
-    // The version, and the newest column that a sign-in needs.
-    const ready = db.prepare('SELECT version_num, (SELECT identity_user_id FROM users) FROM alembic_version').get();
-    if (ready) return db;
+    const versions = db.prepare('SELECT version_num FROM alembic_version').all();
+    if (versions.length === 1 && versions[0]?.version_num === TABLES) return db;
+    db.close();
   } catch (cause) {
-    throw new CannotStart(NO_TABLES, { cause });
+    throw new CannotStart(WRONG_TABLES, { cause });
   }
-  throw new CannotStart(NO_TABLES);
+  throw new CannotStart(WRONG_TABLES);
 }
-const NO_TABLES = 'The database is missing or has no Vires tables of this version. Run the migrations first.';
+const WRONG_TABLES = `The database is missing, or its tables are not of version ${TABLES}. Run the migrations first.`;
 
 /** A row is checked against its shape. One that doesn't fit is an error, never a guess. */
 export function row<Shape extends z.ZodType>(

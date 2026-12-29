@@ -51,7 +51,6 @@
     "vitest": "^5.0.0"
   },
   "overrides": {
-    "glob": "^15.0.19",
     "xcode": {
       "uuid": "^14.0.0"
     },

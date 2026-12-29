@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
 import { clearIdentityToken } from '../lib/identityToken'
-import { API_CACHE } from '../lib/offline'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { requestNotificationPermission } from '../lib/timer'
@@ -143,7 +142,6 @@ export default function SettingsPage() {
 function Account() {
   const { me } = useAuth()
   const nav = useNavigate()
-  const qc = useQueryClient()
   const logout = useMutation({
     mutationFn: async () => {
       // Sign-out lives entirely on the shared nousergon-auth service since
@@ -152,9 +150,6 @@ function Account() {
       // stale one can't be reused before the next probe re-fetches it.
       await authClient.signOut().catch(() => {})
       clearIdentityToken()
-      qc.clear()
-      // The next person on this phone must not find them. A browser without a service worker has none.
-      await globalThis.caches?.delete(API_CACHE)
     },
     onSuccess: () => nav('/login', { replace: true }),
   })

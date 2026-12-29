@@ -90,15 +90,10 @@ describe('SettingsPage', () => {
   it('shows the logged-in account and logs out', async () => {
     mockApis()
     signOut.mockResolvedValue(undefined as never)
-    // Else the next person on this phone finds the answers that were kept for use offline.
-    const forget = vi.fn().mockResolvedValue(true)
-    vi.stubGlobal('caches', { delete: forget })
     renderWithProviders(<SettingsPage />)
     expect(await screen.findByText('brian@example.com')).toBeInTheDocument()
     expect(screen.getByText(/admin/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('Log out'))
     await waitFor(() => expect(signOut).toHaveBeenCalled())
-    await waitFor(() => expect(forget).toHaveBeenCalledWith('vires-api'))
-    vi.unstubAllGlobals()
   })
 })

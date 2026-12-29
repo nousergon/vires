@@ -14,16 +14,18 @@ const Requests = z.object({
   parts: z.array(
     z.object({
       part: z.string(),
-      requests: z.array(
-        z.object({
-          method: z.string(),
-          path: z.string(),
-          body: z.unknown().optional(),
-          user: z.string().default('one'),
-          status: z.number(),
-          answer: z.unknown().optional(),
-        }),
-      ),
+      requests: z
+        .array(
+          z.object({
+            method: z.string(),
+            path: z.string(),
+            body: z.unknown().optional(),
+            user: z.string().default('one'),
+            status: z.number(),
+            answer: z.unknown().optional(),
+          }),
+        )
+        .min(1),
       saved: z.record(z.string(), z.array(Row)),
     }),
   ),
@@ -44,14 +46,13 @@ for (const name of BUILT) {
       const got = await ask(`/app/api${path}`, { method, user, ...(body ? { body: JSON.stringify(body) } : {}) });
       const text = await got.text();
       assert.equal(got.status, status, `${where}: ${text}`);
-      // A refused body has no `answer`: this version may say why in other words.
-      if (answer !== undefined) assert.deepEqual(JSON.parse(text), answer, where);
+      if (status === 204) assert.equal(text, '', where);
+      // Why a body is refused may be said in other words.
+      else if (status !== 422) assert.deepEqual(JSON.parse(text), answer, where);
       now = new Date(now.getTime() + 60_000);
     }
     // `saved` has the tables that the Python version changed. Every other one must be as it was.
-    const after = tables(db);
-    for (const table of Object.keys(after))
-      assert.deepEqual(after[table], part.saved[table] ?? before[table], `the table ${table}`);
+    assert.deepEqual(tables(db), { ...before, ...part.saved });
   });
 }
 
