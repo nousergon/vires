@@ -4,18 +4,6 @@ import { z } from 'zod';
 import { column, openDatabase, row, storedMoment, transaction } from '../server/db.ts';
 import { sampleApp, sampleDatabase, token } from './sample.ts';
 
-test("someone sees another user's data", async () => {
-  const ask = sampleApp();
-  for (const user of ['one', 'two']) {
-    const answer = await ask('/app/api/auth/me', { user });
-    assert.deepEqual(await answer.json(), {
-      email: `${user}@example.com`,
-      display_name: `User ${user}`,
-      is_admin: false,
-    });
-  }
-});
-
 test('a token that is old, forged or for something else opens the data', async () => {
   const ask = sampleApp();
   const good = await token('one');
@@ -32,7 +20,7 @@ test('a token that is old, forged or for something else opens the data', async (
 });
 
 test('a failure of the sign-in service sends everyone to the sign-in page', async () => {
-  const ask = sampleApp(sampleDatabase(), () => Promise.reject(new TypeError('fetch failed')));
+  const ask = sampleApp({}, () => Promise.reject(new TypeError('fetch failed')));
   assert.equal((await ask('/app/api/auth/me')).status, 503);
 });
 

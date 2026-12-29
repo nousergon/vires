@@ -10,7 +10,7 @@ Vires is moving from a Python server to one in TypeScript. Until the switch, bot
 | `server/core`   | Calculations: a plan to workouts, the next weight, moving a missed day. It arrives with the first one |
 | `web`           | The screens                                                                      |
 | `test`          | The tests of `server` and `shared`. `sample.ts` has the invented database and a signed-in user |
-| `test/answers`  | Invented input with what the Python version makes of it, and its tables          |
+| `test/answers`  | What the Python version answers. `sample.sql` is an invented database, `requests.json` has requests to it with their answers and what they save, the others have cases for one calculation each |
 | `scripts`       | `check.ts` is what `npm run check` runs                                          |
 | `api`, `alembic`, `tests` | The Python version. It gets repairs only, and goes after the switch    |
 
@@ -18,6 +18,8 @@ Vires is moving from a Python server to one in TypeScript. Until the switch, bot
 
 - `npm ci --ignore-scripts`, then `npm run check` before every push. It needs Node 24.
 - A calculation in `server/core` reads no database, no file and no clock. It gets everything from its caller, today's date too.
+- A part of the app gets the database and the clock from `app.ts` (`Outside`). It never asks for the time itself.
+- When a part of `requests.json` works, add its name to `BUILT` in `test/same.test.ts`. That test sends its requests and compares every answer and every saved row, so such a part needs few tests of its own.
 - Describe a shape once, in `shared`, and take the type from it with `z.infer`. A row from the database goes through `row` or `rows` in `server/db.ts`, with `column` for flags, times and JSON.
 - Every query names the user: `WHERE user_id = ?` with `c.var.user`. A change of several rows is one `transaction`.
 - An answer has the same fields and values as the Python version's. An error is `{ "detail": "…" }`: throw `HTTPException`, and let a `ZodError` through.

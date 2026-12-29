@@ -12,10 +12,13 @@ import type { Database } from './db.ts';
 import { log } from './log.ts';
 import { me } from './routes/me.ts';
 
+/** What a part of the app may use. A test puts its own in. */
+export type Outside = { db: Database; now: () => Date };
+
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
 const parts = [me];
 
-export function createApp(config: Config, db: Database, keys: JWTVerifyGetKey, version: string) {
+export function createApp(config: Config, outside: Outside, keys: JWTVerifyGetKey, version: string) {
   const api = new Hono<Signed>();
   api.use(async (c, next) => {
     const start = performance.now();
@@ -25,8 +28,8 @@ export function createApp(config: Config, db: Database, keys: JWTVerifyGetKey, v
     const route = matchedRoutes(c).find(({ path }) => path.startsWith('/app/api/') && !path.endsWith('*'));
     log('request', { method: c.req.method, route: route?.path ?? 'unknown', status: c.res.status, ms });
   });
-  api.use(signedIn(config, db, keys));
-  for (const part of parts) api.route('/', part(db));
+  api.use(signedIn(config, outside.db, keys));
+  for (const part of parts) api.route('/', part(outside));
 
   const app = new Hono();
   app.onError((error, c) => {

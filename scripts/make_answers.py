@@ -24,6 +24,7 @@ from api.schemas.coach import ProgramSpec
 from api.services import reschedule
 from api.services.coach import autoregulate as weights
 from api.services.coach import materialize as plan
+from scripts.make_requests import START, make_requests, make_sample
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "test" / "answers"
@@ -434,7 +435,20 @@ def tables() -> str:
 
 def answers() -> dict[str, str]:
     """What each file holds: one case per line, so that a change shows which."""
-    files = {"schema.sql": tables()}
+    sample = make_sample(tables())
+    requests = ",\n".join(
+        json.dumps({"part": p["part"]})[:-1]
+        + ', "requests": [\n'
+        + ",\n".join(json.dumps(r) for r in p["requests"])
+        + '\n], "saved": '
+        + json.dumps(p["saved"])
+        + "}"
+        for p in make_requests(sample)
+    )
+    files = {
+        "sample.sql": sample,
+        "requests.json": f'{{"start": "{START.isoformat()}", "parts": [\n{requests}\n]}}\n',
+    }
     for name, make in (
         ("plan.json", plan_answers),
         ("weights.json", weight_answers),
