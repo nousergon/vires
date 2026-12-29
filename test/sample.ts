@@ -18,8 +18,11 @@ export function sampleDatabase(): Database {
   return db;
 }
 
-export function token(user: string, change: { issuer?: string; audience?: string; expires?: string } = {}) {
-  return new SignJWT({ email: `${user}@example.com` })
+export function token(
+  user: string,
+  change: { email?: string; issuer?: string; audience?: string; expires?: string } = {},
+) {
+  return new SignJWT({ email: change.email ?? `${user}@example.com` })
     .setProtectedHeader({ alg: 'EdDSA' })
     .setSubject(`sign-in-${user}`)
     .setIssuer(change.issuer ?? SIGN_IN)

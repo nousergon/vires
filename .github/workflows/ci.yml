@@ -149,6 +149,9 @@ jobs:
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8531/health | jq -e --arg v "$VERSION" '.version == $v'
           curl -fsS http://127.0.0.1:8531/app/version | jq -e '.buildId | strings | . != "" and . != "unknown"'
           curl -fsS http://127.0.0.1:8531/app/ | grep -q '<div id="root">'
+          # Only files of the screens: the program's own file beside them gives the page.
+          curl -fsS http://127.0.0.1:8531/app/server/main.mjs | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8531/app/..%2fserver%2fmain.mjs | grep -q '<div id="root">'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8531/app/api/auth/me)" = 401
           kill %2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

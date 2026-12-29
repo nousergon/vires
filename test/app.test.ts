@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,17 +22,43 @@ test('a token that is old, forged or for something else opens the data', async (
 });
 
 test('a failure of the sign-in service sends everyone to the sign-in page', async () => {
-  // Not reached, an answer that isn't a list of keys, and a list with a key that can't be used.
+  // Not reached, not a list of keys, an empty list, a key that can't be read, and one that is for something else.
   const broken = [
     () => Promise.reject(new TypeError('fetch failed')),
     () => Promise.reject(new errors.JWKSInvalid()),
+    createLocalJWKSet({ keys: [] }),
     createLocalJWKSet({ keys: [{ kty: 'OKP', crv: 'Ed25519', alg: 'EdDSA', x: 'AA' }] }),
+    createLocalJWKSet({ keys: [{ kty: 'OKP', crv: 'Ed25519', use: 'enc', x: 'AA' }] }),
   ];
   for (const keys of broken) assert.equal((await sampleApp({}, keys)('/app/api/auth/me')).status, 503);
 });
 
 test('a sign-in without an account gets the data of another', async () => {
-  assert.equal((await sampleApp()('/app/api/auth/me', { user: 'new' })).status, 403);
+  const db = sampleDatabase();
+  db.exec("UPDATE users SET identity_user_id = NULL WHERE id = 'two'");
+  const users = () => db.prepare('SELECT * FROM users').all();
+  const before = users();
+  // The address of nobody, of an account with another sign-in, and of one without any.
+  for (const email of ['new@example.com', 'one@example.com', 'two@example.com']) {
+    const answer = await sampleApp({ db })('/app/api/auth/me', { token: await token('new', { email }) });
+    assert.equal(answer.status, 403, email);
+  }
+  assert.deepEqual(users(), before);
+});
+
+test('someone reads a file that is not one of the screens', async () => {
+  const page = readFileSync('web/index.html', 'utf8');
+  for (const path of [
+    '../package.json',
+    '%2e%2e/package.json',
+    '..%2fpackage.json',
+    '..%5cpackage.json',
+    '/package.json',
+  ]) {
+    const answer = await sampleApp()(`/app/${path}`);
+    if (answer.status === 200) assert.equal(await answer.text(), page, path);
+    else assert.ok(answer.status === 400 || answer.status === 404, `${path}: ${answer.status}`);
+  }
 });
 
 test('an unknown address of the API answers with the screens instead of an error', async () => {

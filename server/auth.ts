@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { HTTPException } from 'hono/http-exception';
-import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from 'jose';
 import { z } from 'zod';
 import type { Outside } from './app.ts';
 import type { Config, SignInService } from './config.ts';
@@ -46,13 +46,12 @@ function byToken(service: SignInService, { db }: Outside, keys = publicKeys(serv
   };
 }
 
-/** A token with a key that the service doesn't have is a bad token. Anything else that goes wrong here is our trouble. */
+/** Without a usable key nobody can say whether a token is good. That is our trouble, and never sends anyone to sign in. */
 function orUnavailable(keys: JWTVerifyGetKey): JWTVerifyGetKey {
   return async (...token) => {
     try {
       return await keys(...token);
-    } catch (error) {
-      if (error instanceof errors.JWKSNoMatchingKey) throw error;
+    } catch {
       log('sign-in keys not usable');
       throw new HTTPException(503, { message: 'Sign-in is not available right now' });
     }
