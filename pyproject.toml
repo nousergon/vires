@@ -44,7 +44,7 @@ host = ["nousergon-lib[github-app]==0.124.520"]
 [dependency-groups]
 # The one home of the release channel's pin; ci.yml and release.yml install these groups.
 release = ["nousergon-lib==0.124.520"]
-release-build = [{include-group = "release"}, "hatchling==1.33.0", "setuptools-scm>=9.2,<10", "uv==0.13.17"]
+release-build = [{include-group = "release"}, "hatchling==1.33.0", "setuptools-scm>=9.2,<10", "uv==0.14.0"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5",
