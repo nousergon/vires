@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { clearIdentityToken } from '../lib/identityToken'
+import { API_CACHE } from '../lib/apiCache'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { requestNotificationPermission } from '../lib/timer'
@@ -141,19 +140,15 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
-  const nav = useNavigate()
   const logout = useMutation({
     mutationFn: async () => {
-      // Sign-out lives entirely on the shared nousergon-auth service since
-      // the phase-2 cutover retired the legacy vires_session
-      // cookie/endpoint; still clear the locally cached identity token so a
-      // stale one can't be reused before the next probe re-fetches it.
+      // The session belongs to the shared sign-in service.
       await authClient.signOut().catch(() => {})
-      clearIdentityToken()
       // The app opens without a connection, and would show these answers to whoever has the phone.
-      await globalThis.caches?.delete('vires-api')
+      await globalThis.caches?.delete(API_CACHE)
+      // A new page, so that nothing of this one stays in memory.
+      window.location.replace('/app/login')
     },
-    onSuccess: () => nav('/login', { replace: true }),
   })
 
   if (!me) return null

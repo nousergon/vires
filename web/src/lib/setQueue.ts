@@ -27,7 +27,7 @@ export interface PendingSet {
     done?: boolean
     client_uuid: string
   }
-  // For the order, and to know the oldest when there are too many.
+  // For the order.
   enqueuedAt: number
 }
 
@@ -36,25 +36,11 @@ export interface QueueBackend {
   getAll(): Promise<PendingSet[]>
   put(entry: PendingSet): Promise<void>
   delete(clientUuid: string): Promise<void>
-  clear(): Promise<void>
 }
 
 export const DB_NAME = 'vires-offline'
 export const STORE_NAME = 'pending-sets'
 export const DB_VERSION = 1
-
-// Cap the queue so a long offline stretch (or a stuck server) can't grow
-// IndexedDB without bound. On overflow we DROP THE OLDEST pending write and
-// surface a warning — the safer UX for a set log: the newest sets the user just
-// performed are the ones they still see unsynced, and an unbounded queue that
-// silently fails to persist (quota exceeded) is worse than a bounded one that
-// tells you it shed the stalest entry. Documented in web/README.md.
-export const MAX_QUEUE = 500
-
-// ---- IndexedDB backend (browser) ------------------------------------------ //
-function idbSupported(): boolean {
-  return typeof indexedDB !== 'undefined'
-}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -93,7 +79,6 @@ export const idbBackend: QueueBackend = {
   getAll: () => tx('readonly', (s) => s.getAll() as IDBRequest<PendingSet[]>),
   put: (entry) => tx('readwrite', (s) => s.put(entry)).then(() => undefined),
   delete: (clientUuid) => tx('readwrite', (s) => s.delete(clientUuid)).then(() => undefined),
-  clear: () => tx('readwrite', (s) => s.clear()).then(() => undefined),
 }
 
 // ---- queue operations (backend-agnostic) ---------------------------------- //
@@ -106,21 +91,6 @@ export async function enqueue(
   backend: QueueBackend = defaultBackend(),
 ): Promise<void> {
   await backend.put(entry)
-  // Enforce the cap AFTER the put so the just-added (newest) entry is never the
-  // one evicted. Drop the oldest by enqueuedAt.
-  const all = await backend.getAll()
-  if (all.length > MAX_QUEUE) {
-    const overflow = all
-      .slice()
-      .sort((a, b) => a.enqueuedAt - b.enqueuedAt)
-      .slice(0, all.length - MAX_QUEUE)
-    for (const old of overflow) {
-      await backend.delete(old.clientUuid)
-      console.warn(
-        `[vires] offline set-log queue over ${MAX_QUEUE}; dropped oldest pending set ${old.clientUuid}`,
-      )
-    }
-  }
 }
 
 export async function listPending(backend: QueueBackend = defaultBackend()): Promise<PendingSet[]> {
@@ -129,21 +99,9 @@ export async function listPending(backend: QueueBackend = defaultBackend()): Pro
   return all.slice().sort((a, b) => a.enqueuedAt - b.enqueuedAt)
 }
 
-export async function count(backend: QueueBackend = defaultBackend()): Promise<number> {
-  return (await backend.getAll()).length
-}
-
 export async function remove(
   clientUuid: string,
   backend: QueueBackend = defaultBackend(),
 ): Promise<void> {
   await backend.delete(clientUuid)
-}
-
-export async function clearQueue(backend: QueueBackend = defaultBackend()): Promise<void> {
-  await backend.clear()
-}
-
-export function isSupported(): boolean {
-  return idbSupported()
 }

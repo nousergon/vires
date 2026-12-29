@@ -7,6 +7,7 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       // Without a connection too: the service worker has the last answers.
       networkMode: 'always',
+      refetchOnReconnect: true,
     },
   },
 })

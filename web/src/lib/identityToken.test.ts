@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getIdentityToken, clearIdentityToken } from './identityToken'
 
 vi.mock('./authClient', () => ({ AUTH_URL: 'https://auth.example.com' }))
 
@@ -15,8 +14,12 @@ function mockTokenFetch(token: string) {
   return f
 }
 
-beforeEach(() => {
-  clearIdentityToken()
+// Each test starts as a newly loaded page.
+let getIdentityToken: typeof import('./identityToken').getIdentityToken
+
+beforeEach(async () => {
+  vi.resetModules()
+  ;({ getIdentityToken } = await import('./identityToken'))
   vi.useFakeTimers()
 })
 
@@ -73,15 +76,5 @@ describe('getIdentityToken', () => {
     const token = jwtWithExp(Math.floor(Date.now() / 1000) + 900)
     f.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ token }) } as Response)
     expect(await getIdentityToken()).toBe(token)
-  })
-
-  it('clearIdentityToken drops both the cache and the backoff', async () => {
-    const f = vi.fn().mockResolvedValue({ ok: false, status: 401 } as Response)
-    vi.stubGlobal('fetch', f)
-    await getIdentityToken()
-
-    clearIdentityToken()
-    await getIdentityToken()
-    expect(f).toHaveBeenCalledTimes(2)
   })
 })

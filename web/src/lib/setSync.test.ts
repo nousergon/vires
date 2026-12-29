@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { logSetOfflineFirst, drainQueue, installOnlineReplay } from './setSync'
-import { listPending, count, type PendingSet, type QueueBackend } from './setQueue'
+import { listPending, type PendingSet, type QueueBackend } from './setQueue'
+import { queryClient } from './queryClient'
 import { api } from './api'
 
 function memBackend(): QueueBackend {
@@ -13,9 +14,6 @@ function memBackend(): QueueBackend {
     delete: async (k) => {
       map.delete(k)
     },
-    clear: async () => {
-      map.clear()
-    },
   }
 }
 
@@ -24,6 +22,7 @@ function setOnline(v: boolean) {
 }
 
 let backend: QueueBackend
+const count = async (from: QueueBackend) => (await listPending(from)).length
 beforeEach(() => {
   backend = memBackend()
   setOnline(true)
@@ -79,7 +78,7 @@ describe('logSetOfflineFirst', () => {
 
   it('says "saved" for a set that the server refuses', async () => {
     vi.spyOn(api, 'logSet').mockRejectedValue(new Error('404: Workout not found'))
-    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, backend)).rejects.toThrow('404')
+    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, backend)).rejects.toThrow('the workout is gone')
     expect(await count(backend)).toBe(0)
   })
 
@@ -97,6 +96,7 @@ describe('sending the sets that wait', () => {
   afterEach(() => {
     stop()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
   async function waitingSet() {
@@ -107,6 +107,8 @@ describe('sending the sets that wait', () => {
 
   it('loses a set that the server could still take, or sends a refused one forever', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    const told = vi.fn()
+    vi.stubGlobal('alert', told)
     const logSet = vi.spyOn(api, 'logSet')
     for (const [message, left] of [
       ['Failed to fetch', 1],
@@ -116,11 +118,13 @@ describe('sending the sets that wait', () => {
       ['404: Workout not found', 0],
       ['422: Not a number', 0],
     ] as const) {
-      await backend.clear()
+      backend = memBackend()
       await waitingSet()
       logSet.mockRejectedValue(new Error(message))
       await drainQueue(backend)
       expect(await count(backend), message).toBe(left)
+      expect(told, message).toHaveBeenCalledTimes(1 - left)
+      told.mockClear()
     }
   })
 
@@ -144,7 +148,10 @@ describe('sending the sets that wait', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(await count(backend)).toBe(1)
     logSet.mockResolvedValue({ id: 1 } as never)
+    const refresh = vi.spyOn(queryClient, 'invalidateQueries')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(await count(backend)).toBe(0)
+    // Else the open workout would go on without the set, and someone adds it again.
+    expect(refresh).toHaveBeenCalled()
   })
 })

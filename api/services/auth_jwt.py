@@ -28,7 +28,11 @@ ALGORITHMS = ["EdDSA"]
 
 class IdentityTokenError(Exception):
     """The presented bearer token failed verification (bad signature, expired,
-    wrong issuer/audience, malformed, or the JWKS could not be fetched)."""
+    wrong issuer/audience or malformed)."""
+
+
+class IdentityServiceError(Exception):
+    """The JWKS could not be fetched or read, so nobody can say whether the token is good."""
 
 
 @dataclass(frozen=True)
@@ -58,9 +62,10 @@ def _jwk_client() -> PyJWKClient:
 def verify_identity_token(token: str) -> IdentityClaims:
     """Verify a nousergon-auth JWT and return its claims.
 
-    Raises :class:`IdentityTokenError` on ANY failure — callers translate to
-    401. Verification is strict: signature (Ed25519 via JWKS), ``exp``,
-    ``iss``, and ``aud`` are all enforced.
+    Raises :class:`IdentityTokenError` for a bad token (callers answer 401) and
+    :class:`IdentityServiceError` without usable keys (503).
+    Verification is strict: signature (Ed25519 via JWKS), ``exp``, ``iss``, and ``aud``
+    are all enforced.
     """
     s = get_settings()
     expected = s.auth_jwt_audience or s.auth_base_url
@@ -74,6 +79,8 @@ def verify_identity_token(token: str) -> IdentityClaims:
             audience=expected,
             options={"require": ["exp", "sub"]},
         )
+    except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError) as e:
+        raise IdentityServiceError from e
     except jwt.PyJWTError as e:
         raise IdentityTokenError(str(e)) from e
 

@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from api.config import get_settings
 from api.db.models import Tenant, User, UserSettings
 from api.db.session import get_db
-from api.services.auth_jwt import IdentityTokenError, verify_identity_token
+from api.services.auth_jwt import IdentityServiceError, IdentityTokenError, verify_identity_token
 
 
 @dataclass(frozen=True)
@@ -103,6 +103,8 @@ def _resolve_identity_user(db: Session, sub: str, email: str | None) -> User:
 def _identity_from_bearer(db: Session, token: str) -> Identity:
     try:
         claims = verify_identity_token(token)
+    except IdentityServiceError as e:
+        raise HTTPException(503, "Sign-in is not available right now") from e
     except IdentityTokenError as e:
         raise HTTPException(401, "Invalid or expired token") from e
     user = _resolve_identity_user(db, claims.sub, claims.email)

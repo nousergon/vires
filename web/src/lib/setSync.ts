@@ -5,7 +5,9 @@
 // Only the page sends: the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
+import { queryClient } from './queryClient'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
+import { reportWriteFailure } from './writeFailure'
 
 export interface LogSetBody {
   reps?: number | null
@@ -47,6 +49,7 @@ function online(): boolean {
 function refused(error: unknown): boolean {
   return error instanceof Error && /^(400|404|422):/.test(error.message)
 }
+const REFUSED = new Error('the workout is gone or a value is wrong.')
 
 // Log a set, offline-first. When online, POSTs immediately (carrying the UUID
 // so a later manual retry is still idempotent). When offline or the POST fails,
@@ -65,7 +68,7 @@ export async function logSetOfflineFirst(
       const set = await api.logSet(sessionId, seId, fullBody)
       return { queued: false, set }
     } catch (error) {
-      if (refused(error)) throw error
+      if (refused(error)) throw REFUSED
       // fall through to enqueue — network blip or server down mid-session
     }
   }
@@ -82,19 +85,26 @@ export async function logSetOfflineFirst(
 }
 
 /**
- * Sends every waiting set once, the oldest first. A set leaves the queue when the server has it or refuses it for good.
- * Any other failure leaves it as it is, for the next time.
+ * Sends every waiting set once, the oldest first, and says how many the server took. Such a set leaves the queue.
+ * One that the server refuses for good leaves it after the user has been told. Any other failure leaves it for next time.
  */
-export async function drainQueue(backend?: QueueBackend): Promise<void> {
+export async function drainQueue(backend?: QueueBackend): Promise<number> {
+  let sent = 0
+  const lost: PendingSet[] = []
   for (const entry of await listPending(backend)) {
     try {
       await api.logSet(entry.sessionId, entry.seId, entry.body)
+      await remove(entry.clientUuid, backend)
+      sent++
     } catch (error) {
-      if (!refused(error)) continue
-      console.error(`[vires] the server refused set ${entry.clientUuid}`)
+      if (refused(error)) lost.push(entry)
     }
-    await remove(entry.clientUuid, backend)
   }
+  if (lost.length) {
+    reportWriteFailure(`save ${lost.length} set(s) that waited for a connection`, REFUSED)
+    for (const entry of lost) await remove(entry.clientUuid, backend)
+  }
+  return sent
 }
 
 const AGAIN_MS = 60_000
@@ -106,7 +116,8 @@ export function installOnlineReplay(backend?: QueueBackend): () => void {
     if (sending || !online()) return
     sending = true
     try {
-      await drainQueue(backend)
+      // The pages, and the answers kept for use without a connection, don't have these sets yet.
+      if (await drainQueue(backend)) await queryClient.invalidateQueries()
     } catch (error) {
       console.error('[vires] the waiting sets can\'t be read', error instanceof Error ? error.name : '')
     } finally {

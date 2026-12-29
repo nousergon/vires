@@ -2,10 +2,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import {
   enqueue,
   listPending,
-  count,
   remove,
-  clearQueue,
-  MAX_QUEUE,
   type PendingSet,
   type QueueBackend,
 } from './setQueue'
@@ -21,9 +18,6 @@ function memBackend(): QueueBackend {
     },
     delete: async (k) => {
       map.delete(k)
-    },
-    clear: async () => {
-      map.clear()
     },
   }
 }
@@ -50,37 +44,18 @@ describe('setQueue', () => {
     await enqueue(entry('a', 100), backend)
     const pending = await listPending(backend)
     expect(pending.map((p) => p.clientUuid)).toEqual(['a', 'b'])
-    expect(await count(backend)).toBe(2)
   })
 
-  it('removes and clears', async () => {
+  it('removes', async () => {
     await enqueue(entry('a'), backend)
     await enqueue(entry('b'), backend)
     await remove('a', backend)
-    expect(await count(backend)).toBe(1)
-    await clearQueue(backend)
-    expect(await count(backend)).toBe(0)
+    expect((await listPending(backend)).map((p) => p.clientUuid)).toEqual(['b'])
   })
 
   it('put by clientUuid is idempotent (re-enqueue same UUID does not duplicate)', async () => {
     await enqueue(entry('dup', 100), backend)
     await enqueue(entry('dup', 200), backend)
-    expect(await count(backend)).toBe(1)
-  })
-
-  it('caps the queue by dropping the OLDEST on overflow', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    // Fill to the cap with ascending timestamps.
-    for (let i = 0; i < MAX_QUEUE; i++) {
-      await enqueue(entry(`u${i}`, i), backend)
-    }
-    expect(await count(backend)).toBe(MAX_QUEUE)
-    // One more — the newest — should evict the oldest (u0), not itself.
-    await enqueue(entry('newest', MAX_QUEUE + 1), backend)
-    expect(await count(backend)).toBe(MAX_QUEUE)
-    const uuids = (await listPending(backend)).map((p) => p.clientUuid)
-    expect(uuids).not.toContain('u0')
-    expect(uuids).toContain('newest')
-    expect(warn).toHaveBeenCalled()
+    expect(await listPending(backend)).toHaveLength(1)
   })
 })

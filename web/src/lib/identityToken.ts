@@ -46,8 +46,3 @@ export async function getIdentityToken(): Promise<string | null | undefined> {
     return undefined
   }
 }
-
-export function clearIdentityToken(): void {
-  cached = null
-  failedAt = 0
-}
