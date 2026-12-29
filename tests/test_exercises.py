@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import numpy as np
 import pytest
+
+from api.services import embedder
 
 
 def test_search_keyword_acronym(client):
@@ -14,6 +18,31 @@ def test_search_keyword_acronym(client):
     assert r.status_code == 200
     names = [h["exercise"]["name"] for h in r.json()]
     assert "Romanian Deadlift" in names
+
+
+def test_search_lists_the_exact_name_first(client):
+    hits = client.get("/app/api/exercises/search", params={"q": "clean", "limit": 6}).json()
+    assert hits[0]["exercise"]["name"] == "Clean"
+
+
+def test_searches_at_the_same_time_load_one_model(monkeypatch):
+    # Four loads at once hung the service: every request waited, also those without a search.
+    loads = []
+
+    class SlowModel:
+        def __init__(self, **_):
+            loads.append(self)
+            time.sleep(0.1)
+
+    monkeypatch.setattr("fastembed.TextEmbedding", SlowModel)
+    embedder._load_model.cache_clear()
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            models = list(pool.map(lambda _: embedder._get_model(), range(4)))
+    finally:
+        embedder._load_model.cache_clear()
+    assert len(loads) == 1
+    assert set(models) == set(loads)
 
 
 def test_search_semantic_description(client):
