@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from api.config import Settings, get_settings
 from api.db.fts import build_keywords
 from api.db.models import Exercise
+from api.db.seed import normalize_name
 from api.services.embedder import embed, embed_batch, embed_query
 from api.services.vecstore import VecStore
 
@@ -105,6 +106,9 @@ class SearchService:
             e.id: e
             for e in session.scalars(select(Exercise).where(Exercise.id.in_(ordered_ids)))
         }
+        # What was typed in full comes first: "clean" is also a word of 20 other names.
+        typed = normalize_name(query)
+        ordered_ids.sort(key=lambda i: i not in by_id or by_id[i].canonical_name != typed)
         out: list[SearchHit] = []
         for id_ in ordered_ids:
             ex = by_id.get(id_)

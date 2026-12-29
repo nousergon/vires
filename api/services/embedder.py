@@ -6,6 +6,9 @@ first use to ``settings.fastembed_cache_dir``. No PyTorch, no GPU, no API key.
 
 from __future__ import annotations
 
+from functools import lru_cache
+from threading import Lock
+
 import numpy as np
 
 from api.config import get_settings
@@ -14,18 +17,25 @@ from api.config import get_settings
 # good search relevance; indexed passages are embedded as-is.
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
-_model = None
+_load_lock = Lock()
+
+
+@lru_cache
+def _load_model():
+    from fastembed import TextEmbedding
+
+    s = get_settings()
+    return TextEmbedding(model_name=s.embed_model, cache_dir=s.fastembed_cache_dir)
 
 
 def _get_model():
-    """Lazy-load the embedding model (singleton)."""
-    global _model
-    if _model is None:
-        from fastembed import TextEmbedding
+    """Load the model once, at the first search.
 
-        s = get_settings()
-        _model = TextEmbedding(model_name=s.embed_model, cache_dir=s.fastembed_cache_dir)
-    return _model
+    Typing sends a search per pause, each on its own thread. ``lru_cache`` alone lets all of them
+    load a model of their own, and four of those hung the service at its memory limit.
+    """
+    with _load_lock:
+        return _load_model()
 
 
 def embed(text: str) -> np.ndarray:
