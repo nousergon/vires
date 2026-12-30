@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { ZodError } from 'zod';
 import { type AskModel, ask } from '../server/coach/ask.ts';
 import { coachContext } from '../server/coach/context.ts';
-import { ProgramPreview } from '../shared/coach.ts';
+import { PlannedWorkout } from '../shared/calendar.ts';
+import { ProgramPreview, WorkoutPreview } from '../shared/coach.ts';
 import { Plan, PlanContext } from '../shared/plan.ts';
 import { sampleApp, sampleDatabase } from './sample.ts';
 
@@ -319,4 +320,127 @@ test('malformed UTF-8 in private instructions stops the call before context leav
     { status: 503 },
   );
   assert.equal(calls, 0);
+});
+
+const workout = '/app/api/coach/workout';
+const planned = '/app/api/plan/planned';
+const day = { message: '40 minutes, my knee hurts', date: '2028-05-10' };
+const request = { method: 'POST', body: JSON.stringify(day) };
+const press = { exercise_id: 10, sets: 3, reps: 8, rest_seconds: 90 };
+const single = { name: 'Upper body', reason: 'Give your knee a rest.', exercises: [press] };
+
+test('one workout uses the surrounding week and saves only on request, without a program or routine', async () => {
+  const db = sampleDatabase();
+  db.exec(`UPDATE objectives SET demands_profile = '{"search_terms":["ZQ"]}' WHERE id = 1;
+    UPDATE planned_workouts SET user_id = 'two', tenant_id = 'two', name = 'Private' WHERE id = 8`);
+  const before = db.prepare('SELECT total_changes()').get();
+  let prompt = '';
+  const ask = sampleApp({
+    db,
+    askModel: async (messages) => {
+      prompt = messages[1]?.content ?? '';
+      return {
+        ...single,
+        exercises: [
+          { ...press, weight_factor: 0.75 },
+          { exercise_id: 19, sets: 2, duration_seconds: 30, rest_seconds: 20 },
+          { ...press, exercise_id: 21 },
+        ],
+      };
+    },
+  });
+  const preview = WorkoutPreview.parse(await (await ask(workout, request)).json());
+  assert.match(prompt, /Extra Saturday/);
+  assert.match(prompt, /Legs — Week 4/);
+  assert.doesNotMatch(prompt, /Private|Week 3|Week 5/);
+  assert.ok(prompt.includes(day.message));
+  assert.equal(preview.scheduled_date, day.date);
+  assert.equal(preview.reason, single.reason);
+  assert.deepEqual(
+    preview.exercises.map((e) => [e.exercise_id, e.target_weight, e.target_reps, e.target_duration_seconds]),
+    [
+      [10, 110, 8, null],
+      [19, null, null, 30],
+      [21, null, 8, null],
+    ],
+  );
+  assert.deepEqual(db.prepare('SELECT total_changes()').get(), before);
+  const response = await ask(planned, { method: 'POST', body: JSON.stringify(preview) });
+  assert.equal(response.status, 201);
+  const saved = PlannedWorkout.parse(await response.json());
+  assert.equal(saved.program_id, null);
+  assert.equal(saved.template_id, null);
+  assert.equal(saved.scheduled_date, day.date);
+  assert.equal(saved.name, single.name);
+  assert.equal(saved.status, 'planned');
+  assert.deepEqual(
+    saved.exercises.map(({ id: _, exercise, ...item }) => ({
+      ...item,
+      exercise_id: exercise.id,
+      exercise_name: exercise.name,
+    })),
+    preview.exercises,
+  );
+  assert.deepEqual(await (await ask(`${planned}/${saved.id}`)).json(), saved);
+  assert.equal((await ask(`${planned}/${saved.id}`, { user: 'two' })).status, 404);
+});
+
+test('absolute weights and unsafe factors require correction before the last working weight can be used', async () => {
+  for (const invalid of [{ weight: 200 }, { target_weight: 200 }, { weight_factor: 1.5 }, { weight_factor: 0.49 }]) {
+    const calls: Parameters<AskModel>[] = [];
+    const ask = sampleApp({
+      askModel: async (...args) => {
+        calls.push(args);
+        return calls.length === 1
+          ? { ...single, reason: 'Rejected text', exercises: [{ ...press, ...invalid }] }
+          : single;
+      },
+    });
+    const preview = WorkoutPreview.parse(await (await ask(workout, request)).json());
+    assert.equal(calls.length, 2);
+    assert.match(calls[1]?.[0].at(-1)?.content ?? '', /weight/);
+    assert.doesNotMatch(JSON.stringify(calls[1]?.[0].slice(2)), /Rejected text/);
+    assert.doesNotMatch(JSON.stringify(calls[0]?.[1]), /"(target_)?weight"/);
+    assert.equal(preview.exercises[0]?.target_weight, 145);
+  }
+});
+
+test('a long explanation gets one correction and a half plate rounds to even', async () => {
+  const ask = sampleApp({
+    askModel: async (messages) => ({
+      ...single,
+      reason: messages.length === 2 ? 'First. Second. Third.' : 'First. Second.',
+      exercises: [{ ...press, exercise_id: 1, weight_factor: 0.5 }],
+    }),
+  });
+  const preview = WorkoutPreview.parse(await (await ask(workout, request)).json());
+  assert.equal(preview.reason, 'First. Second.');
+  assert.equal(preview.exercises[0]?.target_weight, 105);
+});
+
+test('a blocked exercise or repetitions for a timed hold cannot reach a single workout', async () => {
+  const db = sampleDatabase();
+  db.exec("INSERT INTO ailment_check_ins VALUES (4, 2, '2028-05-09', 8, NULL, '2028-05-09')");
+  for (const exercise_id of [1, 19, 22]) {
+    const ask = sampleApp({ db, askModel: async () => ({ ...single, exercises: [{ ...press, exercise_id }] }) });
+    assert.equal((await ask(workout, request)).status, 502);
+  }
+});
+
+test('a private exercise rolls back the entire workout and only an owned routine can seed it', async () => {
+  const db = sampleDatabase();
+  const ask = sampleApp({ db });
+  const save = (body: object) =>
+    ask(planned, { method: 'POST', body: JSON.stringify({ scheduled_date: day.date, ...body }) });
+  const count = db.prepare('SELECT count(*) FROM planned_workouts');
+  const before = count.get();
+  assert.equal((await save({ exercises: [{ exercise_id: 1 }, { exercise_id: 22 }] })).status, 400);
+  assert.equal((await save({ template_id: 4 })).status, 404);
+  assert.deepEqual(count.get(), before);
+  const seeded = PlannedWorkout.parse(await (await save({ template_id: 1 })).json());
+  assert.equal(seeded.name, 'Legs');
+  assert.deepEqual(
+    seeded.exercises.map((e) => e.exercise.id),
+    [1, 4, 19],
+  );
 });

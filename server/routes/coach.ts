@@ -2,7 +2,7 @@ import { Hono, type HonoRequest } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { PlannedWorkout } from '../../shared/calendar.ts';
-import { GenerateRequest, ProgramPreview } from '../../shared/coach.ts';
+import { GenerateRequest, ProgramPreview, WorkoutPreview, WorkoutRequest } from '../../shared/coach.ts';
 import { Plan } from '../../shared/plan.ts';
 import { ModifyRequest, ProgramModifyPreview, SaveProgramRequest } from '../../shared/program.ts';
 import { Integer } from '../../shared/routine.ts';
@@ -13,7 +13,7 @@ import { coachContext } from '../coach/context.ts';
 import type { Config } from '../config.ts';
 import { materialize, rewriteRoutineRefs } from '../core/plan.ts';
 import { column, row, timestamp, transaction } from '../db.ts';
-import { programDetail } from './plan.ts';
+import { addPlannedExercises, programDetail } from './plan.ts';
 
 type Owner = Signed['Variables'];
 
@@ -83,17 +83,39 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
     return { ...found, completed_preserved: kept.length, upcoming, open };
   }
 
-  async function preview(owner: Owner, request: GenerateRequest, date: Date, modifying = false) {
+  async function preview(owner: Owner, request: GenerateRequest | WorkoutRequest, date: Date, modifying = false) {
     if (!outside.askModel) throw unavailable();
-    const context = read(owner);
+    const context = read(owner, 'date' in request ? request.date : undefined);
     if (!modifying && !context.routines.length && !context.exercises.length)
       throw new HTTPException(400, { message: 'Create a routine or set an objective before asking the coach.' });
-    const { spec, exercises } = await ask(outside.askModel, coachPromptPath, context, date, request).catch((error) => {
-      if (modifying && error instanceof HTTPException && error.status === 502)
-        throw new HTTPException(502, { message: 'Coach could not modify the plan' });
-      throw error;
-    });
+    const { spec: answer, exercises } = await ask(outside.askModel, coachPromptPath, context, date, request).catch(
+      (error) => {
+        if (modifying && error instanceof HTTPException && error.status === 502)
+          throw new HTTPException(502, { message: 'Coach could not modify the plan' });
+        throw error;
+      },
+    );
     const meta = new Map(exercises.map((e) => [e.exercise_id, e]));
+    // Run a single day through the plan materializer for the same plate rounding and timed targets.
+    const spec =
+      'exercises' in answer
+        ? Plan.parse({
+            name: answer.name,
+            start_date: answer.date,
+            duration_weeks: 1,
+            schedule: [{ routine_key: 'single', weekday: (new Date(answer.date).getUTCDay() + 6) % 7 }],
+            new_routines: [
+              {
+                key: 'single',
+                name: answer.name,
+                exercises: answer.exercises.map(({ weight_factor, ...item }) => {
+                  const last = meta.get(item.exercise_id)?.last_weight;
+                  return { ...item, weight: last == null ? null : last * (weight_factor ?? 1) };
+                }),
+              },
+            ],
+          })
+        : answer;
     const { start_date, end_date, workouts } = materialize(spec, { ...context, exercises });
     const created_routines = spec.new_routines.map(({ key, name, exercises }) => ({
       key,
@@ -107,6 +129,14 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
       }
       return workout;
     });
+    if ('exercises' in answer)
+      return WorkoutPreview.parse({
+        name: answer.name,
+        reason: answer.reason,
+        scheduled_date: answer.date,
+        weight_unit: context.weight_unit,
+        exercises: planned_workouts[0]?.exercises,
+      });
     return ProgramPreview.parse({
       name: spec.name,
       coach_summary: spec.coach_summary,
@@ -172,9 +202,7 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
   const remove = db.prepare(`DELETE FROM planned_workouts WHERE ${owned}`);
   const add = db.prepare(`INSERT INTO planned_workouts (user_id, tenant_id, program_id, template_id, objective_id,
     scheduled_date, name, week_index, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const target = db.prepare(`INSERT INTO planned_exercises (exercise_id, order_index, target_sets, target_reps,
-    target_weight, target_duration_seconds, rest_seconds, notes, planned_workout_id)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, id FROM planned_workouts WHERE ${owned}`);
+  const addExercises = addPlannedExercises(db);
   const audit = db.prepare(`INSERT INTO plan_change_events (user_id, tenant_id, program_id, source, summary, detail,
     created_at) VALUES (?, ?, ?, 'plan_revision', ?, ?, ?)`);
   const Ids = z.array(z.object({ id: z.int() }));
@@ -237,20 +265,7 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
           w.week_index,
           at,
         );
-        for (const e of w.exercises)
-          target.run(
-            e.exercise_id,
-            e.order_index,
-            e.target_sets,
-            e.target_reps,
-            e.target_weight,
-            e.target_duration_seconds,
-            e.rest_seconds,
-            e.notes,
-            user,
-            tenant,
-            workout.lastInsertRowid,
-          );
+        addExercises(owner, workout.lastInsertRowid, w.exercises);
       }
       // Allocate ids before dropping the old rows, as the Python server does.
       for (const old of previous) remove.run(user, tenant, old.id);
@@ -271,6 +286,7 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
   }
 
   return new Hono<Signed>()
+    .post('/coach/workout', async (c) => c.json(await preview(c.var, WorkoutRequest.parse(await json(c.req)), now())))
     .post('/coach/generate', async (c) => c.json(await preview(c.var, GenerateRequest.parse(await json(c.req)), now())))
     .post('/coach/programs', async (c) => c.json(save(c.var, SaveProgramRequest.parse(await json(c.req))), 201))
     .post('/coach/programs/:id/modify', async (c) => {
@@ -280,6 +296,7 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
       const { spec, completed_preserved, upcoming } = existing(c.var, program_id, date.toISOString().slice(0, 10));
       if (!spec) throw new HTTPException(400, { message: 'This program has no editable coach spec.' });
       const proposed = await preview(c.var, { message, prior_spec: Plan.parse(spec) }, date, true);
+      if (!('planned_workouts' in proposed)) throw new Error('Expected program preview');
       const future_count = proposed.planned_workouts.filter(upcoming).length;
       return c.json(ProgramModifyPreview.parse({ program_id, preview: proposed, completed_preserved, future_count }));
     })
