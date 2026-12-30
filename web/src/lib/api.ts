@@ -1,7 +1,10 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
-import { z } from 'zod'
+import {
+  Exercise, type CreateResult, type ExerciseBrief, type ExerciseInput,
+  type ExercisePerformance, type ExerciseSuggestion, type PerformedSet,
+} from '../../../shared/exercise'
 import type {
   AilmentCheckIn, AilmentEpisode, AilmentInput, AilmentUpdate, CheckInInput,
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
@@ -52,73 +55,13 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // ---- types ---------------------------------------------------------------- //
-const exerciseBrief = z.object({
-  id: z.int(),
-  name: z.string().min(1),
-  primary_muscles: z.array(z.string()),
-  equipment: z.string().nullable(),
-  is_timed: z.boolean(),
-  movement_pattern: z.string().nullable(),
-})
-export type ExerciseBrief = z.infer<typeof exerciseBrief>
+export type {
+  CreateResult, Exercise, ExerciseBrief, ExercisePerformance, ExerciseSuggestion, PerformedSet,
+} from '../../../shared/exercise'
+const exerciseList = Exercise.array()
 
-const exercise = exerciseBrief.extend({
-  secondary_muscles: z.array(z.string()),
-  mechanic: z.string().nullable(),
-  category: z.string().nullable(),
-  description: z.string().nullable(),
-  provenance: z.string().min(1),
-  aliases: z.array(z.string()),
-})
-export type Exercise = z.infer<typeof exercise>
-const exerciseList = z.array(exercise)
-
-// A ranked substitute for an exercise (the in-workout "replace" suggestions).
-// Verdict is always 'equivalent' or 'comparable' — different-stimulus
-// candidates are filtered out server-side.
-export interface ExerciseSuggestion {
-  exercise: ExerciseBrief
-  verdict: 'equivalent' | 'comparable'
-  same_pattern: boolean
-  muscle_overlap: number
-  equipment_changed: boolean
-  rationale: string
-}
-
-export interface CreateResult {
-  created: boolean
-  reason: 'created' | 'exact'
-  exercise: Exercise | null
-  duplicate_of: Exercise | null
-  // Non-blocking "similar exercise" hint, set alongside a successful create.
-  similar_to: Exercise | null
-  similar_to_similarity: number | null
-}
-
-export interface PerformedSet {
-  set_number: number
-  reps: number | null
-  weight: number | null
-  rpe: number | null
-  duration_seconds: number | null
-  is_warmup: boolean
-}
-
-export interface ExercisePerformance {
-  session_id: number
-  session_name: string | null
-  date: string
-  sets: PerformedSet[]
-}
-
-export interface SetEntry {
+export interface SetEntry extends PerformedSet {
   id: number
-  set_number: number
-  reps: number | null
-  weight: number | null
-  rpe: number | null
-  duration_seconds: number | null
-  is_warmup: boolean
   completed_at: string | null
 }
 
@@ -605,12 +548,7 @@ export const api = {
     if (!result.success) throw new Error('Invalid exercise list')
     return result.data
   },
-  createExercise: (body: {
-    name: string
-    primary_muscles?: string[]
-    equipment?: string | null
-    force?: boolean
-  }) => req<CreateResult>('/exercises', { method: 'POST', body: JSON.stringify(body) }),
+  createExercise: (body: ExerciseInput) => req<CreateResult>('/exercises', { method: 'POST', body: JSON.stringify(body) }),
   exerciseHistory: (id: number, limit = 10) =>
     req<ExercisePerformance[]>(`/exercises/${id}/history?limit=${limit}`),
   // Ranked "similar exercise" substitutes for the in-workout replace action.
