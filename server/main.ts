@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
+import { router } from './coach/router.ts';
 import { CannotStart, readConfig } from './config.ts';
 import { openDatabase } from './db.ts';
 import { log } from './log.ts';
@@ -24,7 +25,8 @@ function start() {
   if (existsSync('.env')) process.loadEnvFile('.env');
   const config = readConfig(process.env);
   const db = openDatabase(config.databaseFile);
-  const app = createApp(config, { db, now: () => new Date() }, { version, webFolder });
+  const coach = config.router ? { askModel: router(config.router) } : {};
+  const app = createApp(config, { db, now: () => new Date(), ...coach }, { version, webFolder });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, () =>
     log('started', { version, port: config.port }),
   );
