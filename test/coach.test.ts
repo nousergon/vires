@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { ZodError } from 'zod';
+import { type AskModel, ask } from '../server/coach/ask.ts';
 import { coachContext } from '../server/coach/context.ts';
-import { PlanContext } from '../shared/plan.ts';
-import { sampleDatabase } from './sample.ts';
+import { ProgramPreview } from '../shared/coach.ts';
+import { Plan, PlanContext } from '../shared/plan.ts';
+import { sampleApp, sampleDatabase } from './sample.ts';
 
 const one = { user: 'one', tenant: 'one' };
 const two = { user: 'two', tenant: 'two' };
@@ -169,3 +174,149 @@ for (const [failure, change] of [
     assert.throws(() => coachContext({ db, now })(one), ZodError);
   });
 }
+
+const generate = '/app/api/coach/generate';
+const post = { method: 'POST', body: JSON.stringify({ message: 'Make a plan' }) };
+const phase = { start_date: '2028-05-15', duration_weeks: 1, schedule: [{ template_id: 1, weekday: 'monday' }] };
+const plan = { name: 'Training', phases: [phase] };
+
+test('the recorded flat answer gives the same workouts and plan without saving', async () => {
+  const { parts } = JSON.parse(readFileSync('test/answers/requests.json', 'utf8'));
+  const { method, path, body, model, answer } = parts.find((p: { part: string }) => p.part === 'coach: a new plan')
+    .requests[0];
+  const db = sampleDatabase();
+  const before = db.prepare('SELECT total_changes()').get();
+  const ask = sampleApp({ db, askModel: async () => model });
+  const response = await ask(`/app/api${path}`, { method, body: JSON.stringify(body) });
+  assert.equal(response.status, 200);
+  const preview = await response.json();
+  assert.deepEqual(preview, { ...answer, spec: Plan.parse(answer.spec) });
+  assert.deepEqual(db.prepare('SELECT total_changes()').get(), before);
+});
+
+test('an unknown exercise gets one correction naming it, then a 502 without saving', async () => {
+  const db = sampleDatabase();
+  const before = db.prepare('SELECT total_changes()').get();
+  const bad = { ...plan, new_routines: [{ key: 'new', name: 'New', exercises: [{ exercise_id: 9999 }] }] };
+  const calls: Parameters<AskModel>[0][] = [];
+  const ask = sampleApp({
+    db,
+    askModel: async (messages) => {
+      calls.push(messages);
+      return bad;
+    },
+  });
+  const response = await ask(generate, post);
+  assert.equal(response.status, 502);
+  assert.doesNotMatch(await response.text(), /9999/);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1]?.at(-2), { role: 'assistant', content: JSON.stringify(bad) });
+  assert.match(calls[1]?.at(-1)?.content ?? '', /exercise_id.*9999/);
+  assert.deepEqual(db.prepare('SELECT total_changes()').get(), before);
+});
+
+test('refinement sends only this athlete’s training context and asks for phases', async () => {
+  const calls: Parameters<AskModel>[] = [];
+  const ask = sampleApp({
+    askModel: async (...args) => {
+      calls.push(args);
+      return plan;
+    },
+  });
+  const body = JSON.stringify({ message: 'Move the workout', prior_spec: { name: 'Original', ...phase } });
+  assert.equal((await ask(generate, { method: 'POST', body })).status, 200);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]);
+  const [messages, schema] = calls[0];
+  assert.ok(schema.required?.includes('phases'));
+  assert.ok(!schema.properties?.schedule);
+  assert.equal(messages[0]?.role, 'system');
+  assert.ok(messages[0]?.content);
+  const request = messages[1]?.content ?? '';
+  assert.match(request, /Invented Peak/);
+  assert.match(request, /Move the workout/);
+  assert.match(request, /Original/);
+  assert.doesNotMatch(request, /\b(one|two)\b|@|user_id|tenant_id|sign-in-/i);
+});
+
+test('a malformed plan can be corrected with a timed exercise from an existing routine', async () => {
+  const corrected = {
+    ...plan,
+    phases: [{ ...phase, schedule: [{ routine_key: 'hold', weekday: 'monday' }] }],
+    new_routines: [{ key: 'hold', name: 'Hold', exercises: [{ exercise_id: 19, duration_seconds: 30 }] }],
+  };
+  let correction: string | undefined;
+  const ask = sampleApp({
+    askModel: async (messages) => {
+      if (messages.length === 2) return { name: 'Incomplete' };
+      correction = messages.at(-1)?.content;
+      return corrected;
+    },
+  });
+  const preview = ProgramPreview.parse(await (await ask(generate, post)).json());
+  assert.match(correction ?? '', /phases/);
+  assert.deepEqual(preview.created_routines[0]?.exercise_names, ['Plank']);
+  assert.equal(preview.planned_workouts[0]?.exercises[0]?.target_duration_seconds, 30);
+});
+
+test('an ankle warning survives deload notes and a blocked routine cannot reach the preview', async () => {
+  const db = sampleDatabase();
+  db.exec("INSERT INTO ailment_check_ins VALUES (4, 2, '2028-05-09', 5, NULL, '2028-05-09')");
+  const ask = sampleApp({ db, askModel: async () => ({ ...plan, phases: [{ ...phase, deload_weeks: [1] }] }) });
+  const preview = ProgramPreview.parse(await (await ask(generate, post)).json());
+  const exercises = preview.planned_workouts[0]?.exercises;
+  assert.match(exercises?.[0]?.notes ?? '', /⚠.*\nDeload/);
+  assert.equal(exercises?.[2]?.notes, 'Deload');
+  db.exec('UPDATE ailment_check_ins SET severity = 8 WHERE id = 4');
+  assert.equal((await ask(generate, post)).status, 502);
+});
+
+test('a missing model gives a 503 and a failed call never exposes the provider error', async () => {
+  const unavailable = await sampleApp()(generate, post);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { detail: 'The coach is not available' });
+  const ask = sampleApp({
+    askModel: async () => {
+      throw new Error('private text');
+    },
+  });
+  const failed = await ask(generate, post);
+  assert.equal(failed.status, 502);
+  assert.doesNotMatch(await failed.text(), /private text/);
+});
+
+test('a later phase cannot progress another user’s routine or an exercise outside the target routine', async () => {
+  for (const progression of [{ template_id: 4 }, { template_id: 1, exercise_id: 10 }, { routine_key: 'missing' }]) {
+    const ask = sampleApp({
+      askModel: async () => ({ ...plan, phases: [phase, { ...phase, progressions: [progression] }] }),
+    });
+    assert.equal((await ask(generate, post)).status, 502);
+  }
+});
+
+test('an athlete with neither routines nor catalog candidates is never sent to the model', async () => {
+  let calls = 0;
+  const ask = sampleApp({ askModel: async () => ++calls });
+  assert.equal((await ask(generate, { ...post, user: 'new' })).status, 400);
+  assert.equal(calls, 0);
+});
+
+test('an empty saved routine cannot produce workouts with no exercises', async () => {
+  const empty = { ...phase, schedule: [{ template_id: 3, weekday: 'monday' }] };
+  const request = sampleApp({ askModel: async () => ({ ...plan, phases: [empty] }) });
+  assert.equal((await request(generate, post)).status, 502);
+});
+
+test('malformed UTF-8 in private instructions stops the call before context leaves the server', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'vires-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const path = join(folder, 'coach.txt');
+  writeFileSync(path, new Uint8Array([0xff]));
+  const context = coachContext({ db: sampleDatabase(), now })(one);
+  let calls = 0;
+  await assert.rejects(
+    ask(async () => ++calls, path, context, now(), { message: 'Make a plan' }),
+    { status: 503 },
+  );
+  assert.equal(calls, 0);
+});

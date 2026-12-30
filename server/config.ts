@@ -12,6 +12,7 @@ const Environment = z.object({
   /** Only on a developer's own computer: every request is the invented user. */
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
+  VIRES_COACH_PROMPT_PATH: z.string().optional(),
   VIRES_PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });
 
@@ -21,6 +22,7 @@ export type SignInService = { url: string; audience: string; keySeconds: number 
 export type Config = {
   databaseFile: string;
   signIn: SignInService | { skippedAs: string };
+  coachPromptPath: string | undefined;
   port: number;
 };
 
@@ -30,6 +32,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   return {
     databaseFile: read.VIRES_DATABASE_URL.slice('sqlite:///'.length),
     signIn: signIn(read),
+    coachPromptPath: read.VIRES_COACH_PROMPT_PATH,
     port: read.VIRES_PORT,
   };
 }

@@ -7,10 +7,12 @@ import { matchedRoutes } from 'hono/route';
 import type { JWTVerifyGetKey } from 'jose';
 import { z } from 'zod';
 import { type Signed, signedIn } from './auth.ts';
+import type { AskModel } from './coach/ask.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db.ts';
 import { log } from './log.ts';
 import { calendar } from './routes/calendar.ts';
+import { coach } from './routes/coach.ts';
 import { exercises } from './routes/exercises.ts';
 import { goals } from './routes/goals.ts';
 import { limits } from './routes/limits.ts';
@@ -22,10 +24,10 @@ import { settings } from './routes/settings.ts';
 import { workouts } from './routes/workouts.ts';
 
 /** What a part of the app may use. A test puts its own in. */
-export type Outside = { db: Database; now: () => Date };
+export type Outside = { db: Database; now: () => Date; askModel?: AskModel };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
-const parts = [me, settings, limits, exercises, routines, goals, workouts, records, calendar, plan];
+const parts = [me, settings, limits, exercises, routines, goals, workouts, records, calendar, plan, coach];
 
 /** What this program is: its version, and the folder with the built screens that belong to it. */
 export type Program = { version: string; webFolder: string };
@@ -42,7 +44,7 @@ export function createApp(config: Config, outside: Outside, program: Program, ke
     log('request', { method: c.req.method, route: route?.path ?? 'unknown', status: c.res.status, ms });
   });
   api.use(signedIn(config.signIn, outside, keys));
-  for (const part of parts) api.route('/', part(outside));
+  for (const part of parts) api.route('/', part(outside, config));
 
   const app = new Hono();
   app.onError((error, c) => {

@@ -37,6 +37,7 @@ const Requests = z.object({
             body: z.unknown().optional(),
             user: z.string().default('one'),
             status: z.number(),
+            model: z.unknown().optional(),
             answer: z.unknown().optional(),
           }),
         )
@@ -55,8 +56,10 @@ for (const name of BUILT) {
     const db = sampleDatabase();
     const before = tables(db);
     let time = Date.parse(start);
-    const ask = sampleApp({ db, now: () => new Date(time) });
-    for (const { method, path, body, user, status, answer } of part.requests) {
+    let model: unknown;
+    const ask = sampleApp({ db, now: () => new Date(time), askModel: async () => model });
+    for (const { method, path, body, user, status, answer, model: recorded } of part.requests) {
+      model = recorded;
       const where = `${method} ${path} of ${user}`;
       const got = await ask(`/app/api${path}`, { method, user, ...(body ? { body: JSON.stringify(body) } : {}) });
       time += 60_000;
