@@ -5,7 +5,6 @@ import {
   SETTINGS,
   makeBrief,
   makeExercise,
-  makeHit,
   makeSession,
   makeSessionExercise,
   makeSet,
@@ -327,7 +326,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('replaces via free search when no suggestion fits', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'similarExercises').mockResolvedValue([])
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 77, name: 'Machine Chest Press' })])
+    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 77, name: 'Machine Chest Press' })])
     const replace = vi
       .spyOn(api, 'replaceWorkoutExercise')
       .mockResolvedValue(makeSessionExercise({ exercise: makeBrief({ id: 77 }) }))
@@ -400,7 +399,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
 
   it('adds an ad-hoc exercise seeded with the default sets/reps', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 9, name: 'Lat Pulldown' })])
+    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 9, name: 'Lat Pulldown' })])
     const add = vi.spyOn(api, 'addWorkoutExercise').mockResolvedValue(makeSessionExercise())
     renderWithProviders(<WorkoutPage />)
     fireEvent.click(await screen.findByText('+ Add exercise'))
@@ -618,20 +617,15 @@ describe('WorkoutPage — a failed write is never silent', () => {
   })
 })
 
-// The catalog has 873 seeded exercises and no "Hanging Knee Raise". Hybrid
-// search always returns plausible near-matches, so the sheet's "No matches"
-// state was unreachable and there was no way to add the move you actually
-// wanted without abandoning the swap.
 describe('WorkoutPage — replacing with an exercise the catalog lacks', () => {
   beforeEach(() => localStorage.setItem(ACTIVE_KEY, '10'))
 
   it('offers to create the searched name and uses it for the swap', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'similarExercises').mockResolvedValue([])
-    // What the real backend returns for this query: near-misses, never nothing.
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([
-      makeHit({ id: 319, name: 'Hanging Leg Raise' }),
-      makeHit({ id: 44, name: 'Bent-Knee Hip Raise' }),
+    vi.spyOn(api, 'listExercises').mockResolvedValue([
+      makeExercise({ id: 319, name: 'Hanging Leg Raise' }),
+      makeExercise({ id: 44, name: 'Bent-Knee Hip Raise' }),
     ])
     const create = vi.spyOn(api, 'createExercise').mockResolvedValue({
       created: true,
@@ -663,9 +657,9 @@ describe('WorkoutPage — replacing with an exercise the catalog lacks', () => {
   it('uses the existing exercise when the name is already in the catalog', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'similarExercises').mockResolvedValue([])
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([
-      makeHit({ id: 319, name: 'Hanging Leg Raise' }),
-      makeHit({ id: 320, name: 'Hanging Pike' }),
+    vi.spyOn(api, 'listExercises').mockResolvedValue([
+      makeExercise({ id: 319, name: 'Hanging Leg Raise' }),
+      makeExercise({ id: 320, name: 'Hanging Pike' }),
     ])
     renderWithProviders(<WorkoutPage />)
     fireEvent.click(await screen.findByText('replace'))

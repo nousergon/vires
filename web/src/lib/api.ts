@@ -1,6 +1,7 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import { z } from 'zod'
 import type {
   AilmentCheckIn, AilmentEpisode, AilmentInput, AilmentUpdate, CheckInInput,
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
@@ -51,28 +52,26 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // ---- types ---------------------------------------------------------------- //
-export interface ExerciseBrief {
-  id: number
-  name: string
-  primary_muscles: string[]
-  equipment: string | null
-  is_timed: boolean
-  movement_pattern: string | null
-}
+const exerciseBrief = z.object({
+  id: z.int(),
+  name: z.string().min(1),
+  primary_muscles: z.array(z.string()),
+  equipment: z.string().nullable(),
+  is_timed: z.boolean(),
+  movement_pattern: z.string().nullable(),
+})
+export type ExerciseBrief = z.infer<typeof exerciseBrief>
 
-export interface Exercise extends ExerciseBrief {
-  secondary_muscles: string[]
-  mechanic: string | null
-  category: string | null
-  description: string | null
-  provenance: string
-  aliases: string[]
-}
-
-export interface SearchHit {
-  exercise: Exercise
-  score: number
-}
+const exercise = exerciseBrief.extend({
+  secondary_muscles: z.array(z.string()),
+  mechanic: z.string().nullable(),
+  category: z.string().nullable(),
+  description: z.string().nullable(),
+  provenance: z.string().min(1),
+  aliases: z.array(z.string()),
+})
+export type Exercise = z.infer<typeof exercise>
+const exerciseList = z.array(exercise)
 
 // A ranked substitute for an exercise (the in-workout "replace" suggestions).
 // Verdict is always 'equivalent' or 'comparable' — different-stimulus
@@ -601,8 +600,11 @@ export const api = {
   getMe: () => req<Me>('/auth/me'),
 
   // exercises
-  searchExercises: (q: string, limit = 25) =>
-    req<SearchHit[]>(`/exercises/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  listExercises: async () => {
+    const result = exerciseList.safeParse(await req<unknown>('/exercises'))
+    if (!result.success) throw new Error('Invalid exercise list')
+    return result.data
+  },
   createExercise: (body: {
     name: string
     primary_muscles?: string[]
