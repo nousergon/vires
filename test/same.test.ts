@@ -14,6 +14,8 @@ const BUILT = [
   'injuries: saving',
   'exercises: reading',
   'exercises: saving',
+  'routines: reading',
+  'routines: saving',
 ];
 
 const Row = z.record(z.string(), z.unknown());

@@ -51,7 +51,9 @@ export function movementPattern(body: ExerciseCreate) {
   return 'other';
 }
 
-function muscles(ex: Exercise) {
+type Target = Pick<Exercise, 'primary_muscles' | 'secondary_muscles' | 'movement_pattern' | 'equipment'>;
+
+function muscles(ex: Target) {
   return new Set([...ex.primary_muscles, ...ex.secondary_muscles].map((m) => m.toLowerCase()));
 }
 
@@ -61,40 +63,49 @@ function rounded(overlap: number) {
   return Number(overlap.toFixed(2));
 }
 
+export function evaluateSwap(source: Target, other: Target, targets = muscles(source)) {
+  const same = source.movement_pattern !== null && source.movement_pattern === other.movement_pattern;
+  const musclesOther = muscles(other);
+  const total = targets.union(musclesOther).size;
+  const overlap = total ? targets.intersection(musclesOther).size / total : 1;
+
+  const equivalent = same && overlap >= 0.34;
+  const verdict = equivalent ? 'equivalent' : same || overlap >= 0.5 ? 'comparable' : 'different_stimulus';
+  const lead = equivalent
+    ? 'Solid equivalent'
+    : verdict === 'comparable'
+      ? 'Reasonable alternative, with a shift in stimulus'
+      : 'Different training stimulus';
+  const notes = [
+    same
+      ? `both are ${source.movement_pattern} pattern`
+      : `movement pattern changes (${source.movement_pattern || 'unclassified'} -> ${other.movement_pattern || 'unclassified'})`,
+    overlap >= 0.5
+      ? 'substantial target-muscle overlap'
+      : overlap
+        ? 'partial target-muscle overlap'
+        : 'no shared target muscles',
+  ];
+  const changed = (source.equipment || null) !== (other.equipment || null);
+  if (changed)
+    notes.push(`equipment changes (${source.equipment || 'bodyweight'} -> ${other.equipment || 'bodyweight'})`);
+  return {
+    verdict,
+    same_pattern: same,
+    muscle_overlap: rounded(overlap),
+    equipment_changed: changed,
+    rationale: `${lead} — ${notes.join('; ')}.`,
+  } as const;
+}
+
 export function substitutes(source: Exercise, candidates: Exercise[], limit: number) {
   const targets = muscles(source);
   const suggestions: ExerciseSuggestion[] = [];
   for (const other of candidates) {
     if (other.id === source.id) continue;
-    const same = source.movement_pattern !== null && source.movement_pattern === other.movement_pattern;
-    const musclesOther = muscles(other);
-    const total = targets.union(musclesOther).size;
-    const overlap = total ? targets.intersection(musclesOther).size / total : 1;
-    if (!same && overlap < 0.5) continue;
-
-    const equivalent = same && overlap >= 0.34;
-    const lead = equivalent ? 'Solid equivalent' : 'Reasonable alternative, with a shift in stimulus';
-    const notes = [
-      same
-        ? `both are ${source.movement_pattern} pattern`
-        : `movement pattern changes (${source.movement_pattern || 'unclassified'} -> ${other.movement_pattern || 'unclassified'})`,
-      overlap >= 0.5
-        ? 'substantial target-muscle overlap'
-        : overlap
-          ? 'partial target-muscle overlap'
-          : 'no shared target muscles',
-    ];
-    const changed = (source.equipment || null) !== (other.equipment || null);
-    if (changed)
-      notes.push(`equipment changes (${source.equipment || 'bodyweight'} -> ${other.equipment || 'bodyweight'})`);
-    suggestions.push({
-      exercise: ExerciseBrief.parse(other),
-      verdict: equivalent ? 'equivalent' : 'comparable',
-      same_pattern: same,
-      muscle_overlap: rounded(overlap),
-      equipment_changed: changed,
-      rationale: `${lead} — ${notes.join('; ')}.`,
-    });
+    const { verdict, ...result } = evaluateSwap(source, other, targets);
+    if (verdict !== 'different_stimulus')
+      suggestions.push({ exercise: ExerciseBrief.parse(other), verdict, ...result });
   }
   suggestions.sort((a, b) => {
     const left = a.exercise.name.toLowerCase();
@@ -108,4 +119,23 @@ export function substitutes(source: Exercise, candidates: Exercise[], limit: num
     );
   });
   return suggestions.slice(0, limit);
+}
+
+function difference(before: number[], after: number[]) {
+  const counts = new Map<number, number>();
+  for (const id of before) counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const id of after) counts.set(id, (counts.get(id) ?? 0) - 1);
+  return Array.from(counts).flatMap(([id, count]) => Array<number>(Math.max(0, count)).fill(id));
+}
+
+// Pair removals with additions in first-seen order, counting repeats and ignoring moves.
+export function detectSwaps(before: number[], after: number[]) {
+  const added = difference(after, before);
+  const pairs: [number, number][] = [];
+  for (const old of difference(before, after)) {
+    const replacement = added[pairs.length];
+    if (replacement === undefined) break;
+    pairs.push([old, replacement]);
+  }
+  return pairs;
 }
