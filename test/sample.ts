@@ -34,7 +34,8 @@ export function token(
 /** Asks the app as a signed-in user, the way the screens do. */
 export function sampleApp(outside: Partial<Outside> = {}, keys: JWTVerifyGetKey = key) {
   const program = { version: '1.2.3', webFolder: resolve('web') };
-  const app = createApp(config, { db: sampleDatabase(), ...outside }, program, keys);
+  const { db = sampleDatabase(), now = () => new Date('2028-05-10T09:00:00Z') } = outside;
+  const app = createApp(config, { db, now }, program, keys);
   return async (path: string, init: RequestInit & { user?: string; token?: string } = {}) => {
     const signed = init.token ?? (await token(init.user ?? 'one'));
     return app.request(path, { ...init, headers: { Authorization: `Bearer ${signed}`, ...init.headers } });

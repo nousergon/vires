@@ -24,7 +24,7 @@ function start() {
   if (existsSync('.env')) process.loadEnvFile('.env');
   const config = readConfig(process.env);
   const db = openDatabase(config.databaseFile);
-  const app = createApp(config, { db }, { version, webFolder });
+  const app = createApp(config, { db, now: () => new Date() }, { version, webFolder });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, () =>
     log('started', { version, port: config.port }),
   );

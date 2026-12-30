@@ -13,7 +13,7 @@ import { log } from './log.ts';
 import { me } from './routes/me.ts';
 
 /** What a part of the app may use. A test puts its own in. */
-export type Outside = { db: Database };
+export type Outside = { db: Database; now: () => Date };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
 const parts = [me];
