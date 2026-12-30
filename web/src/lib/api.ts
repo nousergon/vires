@@ -1,6 +1,10 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import type {
+  AilmentCheckIn, AilmentEpisode, AilmentInput, AilmentUpdate, CheckInInput,
+  Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
+} from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
 import type { Settings } from '../../../shared/settings'
 import { getIdentityToken } from './identityToken'
@@ -354,6 +358,7 @@ export interface TemplateExerciseInput {
   notes?: string | null
 }
 
+export type { AilmentCheckIn, AilmentEpisode, AilmentInput, Constraint, ConstraintInput, PendingAilmentCheckIn } from '../../../shared/limits'
 export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 
 // ---- personal records ----------------------------------------------------- //
@@ -555,17 +560,6 @@ export interface Objective {
   updated_at: string
 }
 
-export interface Constraint {
-  id: number
-  kind: 'injury' | 'schedule' | 'equipment'
-  label: string
-  directives: string | null
-  defer_to_professional: boolean
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
 export interface ProgramStrategy {
   program_id: number
   name: string
@@ -596,49 +590,6 @@ export interface ObjectiveInput {
   priority?: number
   // Set to nest under a parent (create a sub-objective); null/omit = standalone.
   parent_objective_id?: number | null
-}
-
-export interface ConstraintInput {
-  kind: 'injury' | 'schedule' | 'equipment'
-  label: string
-  directives?: string | null
-  defer_to_professional?: boolean | null
-}
-
-export interface AilmentCheckIn {
-  id: number
-  ailment_id: number
-  check_in_date: string
-  severity: number
-  note: string | null
-  created_at: string
-}
-
-export interface AilmentEpisode {
-  id: number
-  label: string
-  onset_date: string
-  notes: string | null
-  status: 'active' | 'improving' | 'resolved'
-  resolved_at: string | null
-  created_at: string
-  updated_at: string
-  latest_severity: number | null
-  latest_check_in_date: string | null
-  check_ins: AilmentCheckIn[]
-}
-
-export interface PendingAilmentCheckIn {
-  ailment: AilmentEpisode
-  last_severity: number | null
-  last_check_in_date: string | null
-}
-
-export interface AilmentInput {
-  label: string
-  onset_date?: string | null
-  notes?: string | null
-  initial_severity?: number | null
 }
 
 // ---- endpoints ------------------------------------------------------------ //
@@ -886,7 +837,7 @@ export const api = {
   listConstraints: () => req<Constraint[]>('/constraints'),
   createConstraint: (body: ConstraintInput) =>
     req<Constraint>('/constraints', { method: 'POST', body: JSON.stringify(body) }),
-  updateConstraint: (id: number, body: Partial<ConstraintInput & { is_active: boolean }>) =>
+  updateConstraint: (id: number, body: ConstraintUpdate) =>
     req<Constraint>(`/constraints/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteConstraint: (id: number) => req<void>(`/constraints/${id}`, { method: 'DELETE' }),
 
@@ -897,11 +848,11 @@ export const api = {
     ),
   createAilment: (body: AilmentInput) =>
     req<AilmentEpisode>('/ailments', { method: 'POST', body: JSON.stringify(body) }),
-  updateAilment: (id: number, body: Partial<AilmentInput & { status: AilmentEpisode['status'] }>) =>
+  updateAilment: (id: number, body: AilmentUpdate) =>
     req<AilmentEpisode>(`/ailments/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   addAilmentCheckIn: (
     id: number,
-    body: { severity: number; note?: string | null; check_in_date?: string },
+    body: CheckInInput,
   ) =>
     req<AilmentCheckIn>(`/ailments/${id}/check-ins`, {
       method: 'POST',

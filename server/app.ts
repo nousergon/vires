@@ -10,6 +10,7 @@ import { type Signed, signedIn } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Database } from './db.ts';
 import { log } from './log.ts';
+import { limits } from './routes/limits.ts';
 import { me } from './routes/me.ts';
 import { settings } from './routes/settings.ts';
 
@@ -17,7 +18,7 @@ import { settings } from './routes/settings.ts';
 export type Outside = { db: Database; now: () => Date };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
-const parts = [me, settings];
+const parts = [me, settings, limits];
 
 /** What this program is: its version, and the folder with the built screens that belong to it. */
 export type Program = { version: string; webFolder: string };
