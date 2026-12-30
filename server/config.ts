@@ -13,18 +13,6 @@ const Environment = z.object({
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
   VIRES_COACH_PROMPT_PATH: z.string().optional(),
-  VIRES_ROUTER_URL: z.preprocess(
-    (value) => (value === '' ? undefined : value),
-    z
-      .url({ protocol: /^https?$/ })
-      .refine((value) => {
-        const url = URL.parse(value);
-        return url && !url.username && !url.password && !value.includes('?') && !value.includes('#');
-      })
-      .optional(),
-  ),
-  VIRES_ROUTER_GROUP: z.string().trim().optional(),
-  VIRES_ROUTER_KEY_FILE: z.string().optional(),
   VIRES_PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 });
 
@@ -35,16 +23,13 @@ export type Config = {
   databaseFile: string;
   signIn: SignInService | { skippedAs: string };
   coachPromptPath: string | undefined;
-  router: { url: string; group: string; keyFile: string } | undefined;
   port: number;
 };
 
 export function readConfig(env: Record<string, string | undefined>): Config {
   const { data: read, error } = Environment.safeParse(env);
   if (error) throw new CannotStart(`Not usable: ${error.issues.map(({ path }) => path.join('.')).join(', ')}`);
-  const { VIRES_ROUTER_URL: url, VIRES_ROUTER_GROUP: group, VIRES_ROUTER_KEY_FILE: keyFile } = read;
   return {
-    router: url && group && keyFile ? { url, group, keyFile } : undefined,
     databaseFile: read.VIRES_DATABASE_URL.slice('sqlite:///'.length),
     signIn: signIn(read),
     coachPromptPath: read.VIRES_COACH_PROMPT_PATH,

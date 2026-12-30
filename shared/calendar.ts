@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CalendarEntry, TemplateExercise } from './routine.ts';
+import { CalendarEntry, Integer, TemplateCreate, TemplateExercise } from './routine.ts';
 
 export { CalendarEntry, TemplateExercise as PlannedExercise } from './routine.ts';
 
@@ -20,6 +20,13 @@ export const PlannedWorkout = z.object({
   exercises: TemplateExercise.array(),
 });
 export type PlannedWorkout = z.input<typeof PlannedWorkout>;
+
+export const PlannedWorkoutCreate = TemplateCreate.extend({
+  scheduled_date: PlannedWorkout.shape.scheduled_date,
+  template_id: Integer.nullish(),
+  name: z.string().nullish(),
+  exercises: TemplateCreate.shape.exercises.unwrap().nullish(),
+});
 
 export const ProgramSummary = z.object({
   id: z.int(),

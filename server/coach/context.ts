@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PlannedWorkout } from '../../shared/calendar.ts';
 import { Exercise } from '../../shared/exercise.ts';
 import { Objective } from '../../shared/goal.ts';
 import { AilmentCheckIn, Constraint, EpisodeFields } from '../../shared/limits.ts';
@@ -19,6 +20,7 @@ const Candidate = PlanContext.shape.exercises.element.extend({
   ...muscles,
   is_timed: column.flag,
   equipment: Exercise.shape.equipment,
+  last_weight: z.number().nullable(),
 });
 const GoalFields = Objective.omit({ created_at: true, updated_at: true, priority: true });
 const Goal = GoalFields.extend({
@@ -132,14 +134,17 @@ export function coachContext({ db, now }: Outside) {
   );
   const visible =
     '(e.created_by_user_id IS NULL OR e.created_by_user_id = ?1) AND (e.tenant_id IS NULL OR e.tenant_id = ?2)';
-  const exercise = 'e.id AS exercise_id, e.name, e.is_timed, e.primary_muscles, e.secondary_muscles';
-  const items = db.prepare(
-    `SELECT ${exercise}, t.target_sets, t.target_reps, t.target_weight, t.target_duration_seconds, t.rest_seconds,
+  const nearby = db.prepare(`SELECT scheduled_date, name FROM planned_workouts
+    WHERE user_id = ? AND tenant_id = ? AND status = 'planned' AND scheduled_date BETWEEN ? AND ?
+    ORDER BY scheduled_date, id`);
+  const exercise = `e.id AS exercise_id, e.name, e.is_timed, e.primary_muscles, e.secondary_muscles,
        (SELECT s.weight FROM set_entries s JOIN session_exercises x ON x.id = s.session_exercise_id
         JOIN workout_sessions w ON w.id = x.session_id
-        WHERE w.user_id = ?1 AND w.tenant_id = ?2 AND x.exercise_id = t.exercise_id
+        WHERE w.user_id = ?1 AND w.tenant_id = ?2 AND x.exercise_id = e.id
           AND s.is_warmup = 0 AND s.weight IS NOT NULL
-        ORDER BY w.started_at DESC, s.id LIMIT 1) AS last_weight
+        ORDER BY w.started_at DESC, s.id LIMIT 1) AS last_weight`;
+  const items = db.prepare(
+    `SELECT ${exercise}, t.target_sets, t.target_reps, t.target_weight, t.target_duration_seconds, t.rest_seconds
      FROM template_exercises t JOIN workout_templates r ON r.id = t.template_id
      LEFT JOIN exercises e ON e.id = t.exercise_id AND ${visible}
      WHERE r.user_id = ?1 AND r.tenant_id = ?2 AND r.id = ?3 ORDER BY t.order_index`,
@@ -195,7 +200,8 @@ export function coachContext({ db, now }: Outside) {
         ?.map((token) => `"${token}"*`)
         .join(' OR ');
       if (!query) continue;
-      for (const hit of Candidate.array().parse(search.all(owner.user, owner.tenant, query, name))) {
+      for (const choice of search.all(owner.user, owner.tenant, query, name)) {
+        const hit = Candidate.parse(choice);
         const status = check(hit);
         if (status === 'block') continue;
         const { secondary_muscles: _, ...candidate } = hit;
@@ -206,7 +212,7 @@ export function coachContext({ db, now }: Outside) {
     return [...found.values()];
   }
 
-  return (owner: Signed['Variables']) => {
+  return (owner: Signed['Variables'], date?: string) => {
     const { user, tenant } = owner;
     const today = now().toISOString().slice(0, 10);
     const preferences = settings(user, tenant);
@@ -234,6 +240,11 @@ export function coachContext({ db, now }: Outside) {
     const templates = Routine.omit({ exercises: true }).array().parse(routines.all(user, tenant));
     return {
       ...preferences,
+      planned_workouts: date
+        ? PlannedWorkout.pick({ scheduled_date: true, name: true })
+            .array()
+            .parse(nearby.all(user, tenant, shift(date, -3), shift(date, 3)))
+        : undefined,
       routines: templates.map((routine) => ({
         ...routine,
         exercises: Item.array()

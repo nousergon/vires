@@ -13,6 +13,7 @@ import type {
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
 } from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
+import type { ProgramModifyPreview, SavedProgram } from '../../../shared/program'
 import type { ExerciseRecords, RecordWindow } from '../../../shared/record'
 import type {
   Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
@@ -180,12 +181,7 @@ export interface FeedUrl {
   ics_path: string
 }
 
-export interface ProgramModifyPreview {
-  program_id: number
-  preview: ProgramPreview
-  completed_preserved: number
-  future_count: number
-}
+export type { ProgramModifyPreview } from '../../../shared/program'
 
 export type { ActiveObjective, Objective, ObjectiveInput, ProgramStrategy } from '../../../shared/goal'
 
@@ -381,7 +377,7 @@ export const api = {
       body: JSON.stringify({ message, prior_spec: priorSpec ?? null }),
     }),
   coachSaveProgram: (spec: ProgramSpec, name?: string, goalText?: string) =>
-    req<{ id: number; name: string }>('/coach/programs', {
+    req<SavedProgram>('/coach/programs', {
       method: 'POST',
       body: JSON.stringify({ spec, name: name ?? null, goal_text: goalText ?? null }),
     }),
@@ -391,7 +387,7 @@ export const api = {
       body: JSON.stringify({ message }),
     }),
   coachApplyProgram: (programId: number, spec: ProgramSpec, name?: string) =>
-    req<{ id: number; name: string }>(`/coach/programs/${programId}`, {
+    req<SavedProgram>(`/coach/programs/${programId}`, {
       method: 'PUT',
       body: JSON.stringify({ spec, name: name ?? null }),
     }),
