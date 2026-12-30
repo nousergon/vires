@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../server/app.ts';
-import { type Ask, addresses, compare } from '../server/compare.ts';
+import { type Ask, addresses, compare, forgotten } from '../server/compare.ts';
 import { readConfig } from '../server/config.ts';
 import { sampleDatabase } from './sample.ts';
 
@@ -38,4 +38,12 @@ test('the nightly comparison misses a difference or a failure, or tells what som
   assert.deepEqual(found, [{ where: '/plan/programs status 500 and 500', times: 1, example: '/plan/programs' }]);
   const differs = [...(await compare(['/templates'], ask, changed)).values()];
   assert.deepEqual(differs, [{ where: '/templates [].name', times: 1, example: '/templates' }]);
+});
+
+test('the nightly comparison says the same although the Python server shows more than was asked', () => {
+  const get = { get: {} };
+  const old = {
+    paths: { '/app/api/workouts/{session_id}': get, '/app/api/plan/feed-url': get, '/app/api/new/{id}': get },
+  };
+  assert.deepEqual(forgotten(old, paths), ['/new/:id']);
 });

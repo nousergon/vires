@@ -1,25 +1,33 @@
 /**
  * Asks the Python server and this one for everything they show, on two copies of one database, and says where their
- * answers differ. It prints one line: whether they are the same, the places where not, and how many rows each table has.
+ * answers differ. The last line it prints says whether they are the same, the places where not, and how many rows each
+ * table has.
  * It never prints what someone recorded. Run every night until the switch, then it goes with the Python server.
  *
  *     node compare.mjs vires.db /path/to/uvicorn
  */
-import { type ChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
+import { text } from 'node:stream/consumers';
 import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { createAdaptorServer } from '@hono/node-server';
 import { z } from 'zod';
 import { Plan } from '../shared/plan.ts';
 import { RecordWindow } from '../shared/record.ts';
-import type { Database } from './db.ts';
+import { createApp } from './app.ts';
+import { readConfig } from './config.ts';
+import { type Database, openDatabase } from './db.ts';
 import { log } from './log.ts';
 
-const PORTS = { old: 8541, new: 8542 };
-type Name = keyof typeof PORTS;
+/** The build puts the release's version here. */
+declare const __VERSION__: string | undefined;
+const version = typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0';
 const START_SECONDS = 120;
 const DAY = 86_400_000;
 
@@ -88,9 +96,9 @@ function months(db: Database, today: Date): [string, string][] {
 export async function compare(paths: string[], older: Ask, newer: Ask, found = new Map<string, Difference>()) {
   for (const path of paths) {
     const [before, after] = [await older(path), await newer(path)];
-    const pattern = path.replace(/\?.*/, '').replace(/\/\d+/g, '/:id');
-    for (const place of new Set(differences(before, after, pattern.includes(':id')))) {
-      const where = `${pattern} ${place}`;
+    const address = pattern(path);
+    for (const place of new Set(differences(before, after, address.includes(':id')))) {
+      const where = `${address} ${place}`;
       const known = found.get(where);
       if (known) known.times++;
       else found.set(where, { where, times: 1, example: path });
@@ -113,6 +121,8 @@ function places(before: unknown, after: unknown, at: string): string[] {
     if (before.length !== after.length) return [`${at}[] length`];
     return before.flatMap((item, index) => places(item, after[index], `${at}[]`));
   }
+  // The names inside these are someone's own words.
+  if (/\.(demands_profile|detail)$/.test(at)) return [at];
   const [a, b] = [Fields.safeParse(before), Fields.safeParse(after)];
   if (!a.success || !b.success) return [at || 'answer'];
   if (at.endsWith('.spec')) {
@@ -136,115 +146,125 @@ export function rows(db: Database): Record<string, number> {
   );
 }
 
-/** Starts a server, and gives back how to ask it. `children` has it from the first moment, so that it always ends. */
-async function started(name: Name, command: string[], env: Record<string, string>, children: ChildProcess[]) {
-  const [program = '', ...options] = command;
-  const child = spawn(program, options, { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
-  children.push(child);
-  const stopped = new AbortController();
-  for (const event of ['error', 'exit'])
-    child.on(event, () => stopped.abort(new CannotCompare(`the ${name} server didn't start, or ended`)));
-  const { signal } = stopped;
-  const address = `http://127.0.0.1:${PORTS[name]}`;
-  const release = await ready(name, address, signal);
-  const spent = { ms: 0 };
-  const ask: Ask = async (path) => {
-    const start = performance.now();
-    const response = await fetch(`${address}/app/api${path}`, { signal });
-    const text = await response.text();
-    spent.ms += performance.now() - start;
-    return { status: response.status, body: response.ok ? JSON.parse(text) : null };
-  };
-  return { child, release, ask, spent };
+/** The Python server's parts that the new one leaves out on purpose. Any other that nobody asks for is a difference. */
+const LEFT_OUT = [
+  '/exercises/search', // the phone searches in the list it has
+  '/routes/search',
+  '/push/public-key',
+  '/plan/feed-url',
+  '/plan/feed/:id.ics',
+  '/coach/programs/:id/replan-check',
+];
+
+function pattern(path: string): string {
+  return path.replace(/\?.*/, '').replace(/\/\d+(?=\/|$)/g, '/:id');
 }
 
-async function ready(name: Name, address: string, signal: AbortSignal): Promise<string> {
-  for (let second = 0; second < START_SECONDS; second++) {
-    const response = await fetch(`${address}/health`, { signal }).catch(() => undefined);
-    signal.throwIfAborted();
-    if (response?.ok) return z.object({ version: z.string() }).parse(await response.json()).version;
+/** What the Python server can show and nobody asks it for. */
+export function forgotten(description: unknown, paths: string[]): string[] {
+  const { paths: described } = z.object({ paths: z.record(z.string(), Fields) }).parse(description);
+  const asked = new Set([...paths.map(pattern), ...LEFT_OUT]);
+  return Object.entries(described)
+    .filter(([path, methods]) => path.startsWith('/app/api/') && 'get' in methods)
+    .map(([path]) => path.slice('/app/api'.length).replace(/\{\w+\}/g, ':id'))
+    .filter((path) => !asked.has(path));
+}
+
+/** Asks a server at a socket in our own folder, which no other user of the machine can open. */
+function asker(socketPath: string) {
+  const spent = { ms: 0 };
+  const get = async (path: string): Promise<Answer> => {
+    const start = performance.now();
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      request({ socketPath, path }, resolve).on('error', reject).end();
+    });
+    const body = await text(response);
+    spent.ms += performance.now() - start;
+    const status = response.statusCode ?? 0;
+    return { status, body: status === 200 ? JSON.parse(body) : null };
+  };
+  return { spent, get, ask: ((path) => get(`/app/api${path}`)) satisfies Ask };
+}
+
+async function python(uvicorn: string, socket: string, env: Record<string, string>) {
+  // Nothing of our own surroundings but what a program needs, and none of its words: an error there can hold a value.
+  const { PATH = '', HOME = '' } = process.env;
+  const child = spawn(uvicorn, ['api.main:app', '--uds', socket], { env: { PATH, HOME, ...env }, stdio: 'ignore' });
+  process.once('exit', () => child.kill());
+  let gone = false;
+  for (const event of ['error', 'exit']) child.on(event, () => (gone = true));
+  const server = asker(socket);
+  const Health = z.object({ body: z.object({ version: z.string() }) });
+  for (let second = 0; second < START_SECONDS && !gone; second++) {
+    const answer = Health.safeParse(await server.get('/health').catch(() => undefined));
+    if (answer.success) return { ...server, child, release: answer.data.body.version };
     await wait(1000);
   }
-  throw new CannotCompare(`the ${name} server didn't answer in ${START_SECONDS} seconds`);
-}
-
-async function ended(child: ChildProcess) {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  const exit = new Promise((resolve) => child.once('exit', resolve));
-  child.kill();
-  await exit;
+  throw new CannotCompare('the Python server ended, or did not answer');
 }
 
 async function main(database: string, uvicorn: string) {
   const folder = mkdtempSync(join(tmpdir(), 'vires-compare-'));
-  const file = (name: string) => join(folder, `${name}.db`);
-  const children: ChildProcess[] = [];
-  try {
-    const live = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
-    await backup(live, file('copy'));
-    live.close();
-    const db = new DatabaseSync(file('copy'), { readOnly: true });
-    const users = z
-      .array(z.object({ id: z.string(), tenant_id: z.string() }))
-      .min(1)
-      .parse(db.prepare('SELECT id, tenant_id FROM users ORDER BY id').all());
-    const paths = addresses(db, new Date());
-    const found = new Map<string, Difference>();
-    const releases = { old: '', new: '' };
-    const ms = { old: 0, new: 0 };
-    for (const user of users) {
-      const run = async (name: Name, command: string[]) => {
-        copyFileSync(file('copy'), file(name));
-        const env = {
-          VIRES_DATABASE_URL: `sqlite:///${file(name)}`,
-          VIRES_DEV_AUTH_BYPASS: 'true',
-          VIRES_DEV_USER_ID: user.id,
-          VIRES_DEV_TENANT_ID: user.tenant_id,
-          VIRES_PORT: String(PORTS[name]),
-        };
-        return started(name, command, env, children);
+  const file = (name: string) => join(folder, name);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
+  process.once('exit', () => rmSync(folder, { recursive: true, force: true }));
+
+  const live = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  await backup(live, file('copy'));
+  live.close();
+  const db = new DatabaseSync(file('copy'), { readOnly: true });
+  const users = z
+    .array(z.object({ id: z.string(), tenant_id: z.string() }))
+    .min(1)
+    .parse(db.prepare('SELECT id, tenant_id FROM users ORDER BY id').all());
+  const paths = addresses(db, new Date());
+  const found = new Map<string, Difference>();
+  const spent = { old: 0, new: 0 };
+  let release = '';
+  for (const [number, user] of users.entries()) {
+    const env = (name: string) => {
+      copyFileSync(file('copy'), file(name));
+      return {
+        VIRES_DATABASE_URL: `sqlite:///${file(name)}`,
+        VIRES_DEV_AUTH_BYPASS: 'true',
+        VIRES_DEV_USER_ID: user.id,
+        VIRES_DEV_TENANT_ID: user.tenant_id,
       };
-      const older = await run('old', [
-        uvicorn,
-        'api.main:app',
-        '--host',
-        '127.0.0.1',
-        '--port',
-        String(PORTS.old),
-        '--log-level',
-        'warning',
-      ]);
-      const main = join(import.meta.dirname, import.meta.filename.endsWith('.ts') ? 'main.ts' : 'main.mjs');
-      const newer = await run('new', [process.execPath, main]);
-      await compare(paths, older.ask, newer.ask, found);
-      for (const [name, server] of [
-        ['old', older],
-        ['new', newer],
-      ] as const) {
-        releases[name] = server.release;
-        ms[name] += server.spent.ms / paths.length / users.length;
-        await ended(server.child);
-      }
-    }
-    const recorded = rows(db);
-    db.close();
-    const round = (value: number) => Math.round(value * 10) / 10;
-    console.log(
-      JSON.stringify({
-        same: found.size === 0,
-        asked: paths.length * users.length,
-        users: users.length,
-        releases,
-        answer_ms: { old: round(ms.old), new: round(ms.new) },
-        differences: [...found.values()],
-        rows: recorded,
-      }),
-    );
-    if (found.size) process.exitCode = 1;
-  } finally {
-    await Promise.all(children.map(ended));
-    rmSync(folder, { recursive: true });
+    };
+    const older = await python(uvicorn, file(`old-${number}`), env('old.db'));
+    release = older.release;
+    for (const path of forgotten((await older.get('/openapi.json')).body, paths))
+      found.set(path, { where: `${path} not asked`, times: 1, example: path });
+
+    const config = readConfig(env('new.db'));
+    const own = openDatabase(config.databaseFile);
+    const app = createApp(config, { db: own, now: () => new Date() }, { version, webFolder: folder });
+    const server = createAdaptorServer({ fetch: app.fetch }).listen(file(`new-${number}`));
+    await once(server, 'listening');
+    const newer = asker(file(`new-${number}`));
+
+    await compare(paths, older.ask, newer.ask, found);
+    spent.old += older.spent.ms;
+    spent.new += newer.spent.ms;
+    server.close();
+    own.close();
+    const ended = once(older.child, 'exit');
+    older.child.kill();
+    await ended;
   }
+  const asked = paths.length * users.length;
+  const mean = (ms: number) => Math.round((ms / asked) * 10) / 10;
+  console.log(
+    JSON.stringify({
+      same: found.size === 0,
+      asked,
+      releases: { old: release, new: version },
+      answer_ms: { old: mean(spent.old), new: mean(spent.new) },
+      differences: [...found.values()],
+      rows: rows(db),
+    }),
+  );
+  if (found.size) process.exitCode = 1;
 }
 
 if (import.meta.main) {
@@ -253,11 +273,8 @@ if (import.meta.main) {
   await main(database, uvicorn).catch((error: unknown) => {
     // Only what kind of error and where: its message can hold what someone recorded.
     const { name, stack } = error instanceof Error ? error : { name: 'unknown', stack: '' };
-    const at = stack
-      ?.split('\n')
-      .find((line) => line.startsWith('    at '))
-      ?.trim();
-    log('not compared', { reason: error instanceof CannotCompare ? error.message : name, at: at ?? '' });
-    process.exitCode = 1;
+    const at = stack?.split('\n').find((line) => line.startsWith('    at '));
+    log('not compared', { reason: error instanceof CannotCompare ? error.message : name, at: at?.trim() ?? '' });
+    process.exit(1);
   });
 }

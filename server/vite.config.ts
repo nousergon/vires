@@ -9,6 +9,9 @@ export default defineConfig({
     outDir: '../api/server',
     emptyOutDir: true,
     target: 'node24',
-    rolldownOptions: { input: ['main.ts', 'compare.ts'], output: { entryFileNames: '[name].mjs' } },
+    rolldownOptions: {
+      input: ['main.ts', 'compare.ts'], // What both need goes beside them, because it looks for files next to itself.
+      output: { entryFileNames: '[name].mjs', chunkFileNames: '[name].mjs' },
+    },
   },
 });
