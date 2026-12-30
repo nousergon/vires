@@ -2,6 +2,7 @@
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
 import type { Me } from '../../../shared/me'
+import type { Settings } from '../../../shared/settings'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
@@ -353,31 +354,7 @@ export interface TemplateExerciseInput {
   notes?: string | null
 }
 
-export type WeightUnit = 'lb' | 'kg'
-
-export type Weekday =
-  | 'monday'
-  | 'tuesday'
-  | 'wednesday'
-  | 'thursday'
-  | 'friday'
-  | 'saturday'
-  | 'sunday'
-
-export interface Settings {
-  weight_unit: WeightUnit
-  default_rest_seconds: number
-  default_sets: number
-  default_reps: number
-  timer_sound: boolean
-  timer_vibration: boolean
-  timer_notification: boolean
-  timer_keep_awake: boolean
-  // Durable weekly-lifting day preference the coach honors on every
-  // generation (e.g. ['monday', 'thursday']) — empty = no standing
-  // preference, unchanged behavior.
-  preferred_weekdays: Weekday[]
-}
+export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 
 // ---- personal records ----------------------------------------------------- //
 export type RecordWindow = 'all' | 'year' | 'quarter' | 'month'
