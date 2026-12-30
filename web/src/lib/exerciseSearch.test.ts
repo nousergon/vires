@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import seed from '../../../api/db/seed_data/exercises.json'
 import { makeExercise } from '../test/utils'
 import { search } from './exerciseSearch'
 
+const seedPath = resolve(import.meta.dirname, '../../../api/db/seed_data/exercises.json')
+const seed: { name: string }[] = JSON.parse(readFileSync(seedPath, 'utf8'))
 const catalog = seed.map(({ name }, id) => makeExercise({ id, name }))
 
 describe('exercise search', () => {
