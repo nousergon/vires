@@ -174,16 +174,21 @@ export function forgotten(description: unknown, paths: string[]): string[] {
 function asker(socketPath: string) {
   const spent = { ms: 0 };
   const get = async (path: string): Promise<Answer> => {
-    const start = performance.now();
     const response = await new Promise<IncomingMessage>((resolve, reject) => {
       request({ socketPath, path }, resolve).on('error', reject).end();
     });
     const body = await text(response);
-    spent.ms += performance.now() - start;
     const status = response.statusCode ?? 0;
     return { status, body: status === 200 ? JSON.parse(body) : null };
   };
-  return { spent, get, ask: ((path) => get(`/app/api${path}`)) satisfies Ask };
+  // Only what both servers are asked counts, not the start or the list of addresses.
+  const ask: Ask = async (path) => {
+    const start = performance.now();
+    const answer = await get(`/app/api${path}`);
+    spent.ms += performance.now() - start;
+    return answer;
+  };
+  return { spent, get, ask };
 }
 
 async function python(uvicorn: string, socket: string, env: Record<string, string>) {
