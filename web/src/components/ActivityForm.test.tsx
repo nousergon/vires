@@ -4,21 +4,6 @@ import { renderWithProviders, SETTINGS, makeSession, makeActivityDetail } from '
 import { api, type ActivityTemplate } from '../lib/api'
 import ActivityForm from './ActivityForm'
 
-// The Leaflet map is browser-only (WebGL/DOM); stub it so the draw-mode flow is
-// testable — the stub adds two waypoints via the real onAddPoint callback.
-vi.mock('./RouteDrawMap', () => ({
-  default: ({ onAddPoint }: { onAddPoint: (lat: number, lon: number) => void }) => (
-    <button
-      onClick={() => {
-        onAddPoint(47.6, -121.6)
-        onAddPoint(47.62, -121.6)
-      }}
-    >
-      stub-add-2-points
-    </button>
-  ),
-}))
-
 beforeEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
@@ -58,7 +43,7 @@ describe('ActivityForm', () => {
     expect((screen.getByPlaceholderText('e.g. Ultimate frisbee') as HTMLInputElement).value).toBe(
       'Indoor top-rope',
     )
-    expect(screen.queryByText('Route')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Distance/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Pack weight/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('Log activity'))
 
@@ -135,7 +120,7 @@ describe('ActivityForm', () => {
   })
 
   // ------------------------------------------------------------------------ //
-  // Route-capable templates (walk/run/hike): route capture + optional pack.
+  // Route-capable templates (walk/run/hike): manual measurements + optional pack.
   // ------------------------------------------------------------------------ //
   it('logs a route-capable activity with no pack — pack/bodyweight omitted entirely', async () => {
     vi.spyOn(api, 'listActivityTemplates').mockResolvedValue(TEMPLATES)
@@ -143,15 +128,20 @@ describe('ActivityForm', () => {
     renderWithProviders(<ActivityForm open onClose={() => {}} />)
 
     fireEvent.change(await screen.findByLabelText(/Activity/), { target: { value: 'walk' } })
-    expect(screen.getByText('Route')).toBeInTheDocument()
     // Bodyweight is never shown unless a pack weight has been entered.
     expect(screen.queryByLabelText(/Bodyweight/)).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText(/Distance/), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText(/Elevation gain/), { target: { value: '40' } })
     fireEvent.click(screen.getByText('Log activity'))
 
     await waitFor(() => expect(log).toHaveBeenCalledTimes(1))
-    expect(log.mock.calls[0][0]).toMatchObject({ template_key: 'walk', distance: 2 })
+    expect(log.mock.calls[0][0]).toMatchObject({
+      template_key: 'walk',
+      distance: 2,
+      elevation_gain: 40,
+      source: 'manual',
+    })
     expect(log.mock.calls[0][0].pack_weight).toBeNull()
     expect(log.mock.calls[0][0].bodyweight).toBeNull()
   })
@@ -197,91 +187,30 @@ describe('ActivityForm', () => {
     expect(localStorage.getItem('vires.activity.lastBody')).toBe('180')
   })
 
-  it('trail search fills distance/elevation and logs source route_search', async () => {
-    vi.spyOn(api, 'listActivityTemplates').mockResolvedValue(TEMPLATES)
-    vi.spyOn(api, 'searchTrails').mockResolvedValue({
-      candidates: [
-        {
-          osm_id: 42,
-          name: 'Mailbox Peak Trail',
-          distance_m: 8046,
-          points: [
-            { lat: 47.6, lon: -121.6 },
-            { lat: 47.62, lon: -121.6 },
-          ],
-        },
-      ],
-      provider_ok: true,
-    })
-    // 8046 m ⇒ 5 mi.
-    vi.spyOn(api, 'measureRoute').mockResolvedValue({
+  it('renaming a hike preserves its exact distance, elevation gain and source', async () => {
+    const hike = activityResult('Hike', {
+      template_key: 'hike',
       distance_m: 8046,
       elevation_gain_m: 305,
-      point_count: 2,
-      duration_s: null,
+      source: 'gpx',
     })
-    const log = vi.spyOn(api, 'logActivity').mockResolvedValue(activityResult('Hike'))
-    renderWithProviders(<ActivityForm open onClose={() => {}} />)
-
-    fireEvent.change(await screen.findByLabelText(/Activity/), { target: { value: 'hike' } })
-    fireEvent.click(screen.getByText('Search'))
-    fireEvent.change(screen.getByLabelText('trail name'), { target: { value: 'Mailbox Peak' } })
-    fireEvent.click(screen.getByText('Find'))
-    fireEvent.click(await screen.findByText('Mailbox Peak Trail'))
-
-    await waitFor(() => expect((screen.getByLabelText(/Distance/) as HTMLInputElement).value).toBe('5'))
-    fireEvent.click(screen.getByText('Log activity'))
-    await waitFor(() => expect(log).toHaveBeenCalled())
-    expect(log.mock.calls[0][0].source).toBe('route_search')
-  })
-
-  it('draw-on-map measures the traced route and logs source route_draw', async () => {
     vi.spyOn(api, 'listActivityTemplates').mockResolvedValue(TEMPLATES)
-    const measure = vi.spyOn(api, 'measureRoute').mockResolvedValue({
-      distance_m: 8046,
-      elevation_gain_m: 305,
-      point_count: 2,
-      duration_s: null,
-    })
-    const log = vi.spyOn(api, 'logActivity').mockResolvedValue(activityResult('Hike'))
-    renderWithProviders(<ActivityForm open onClose={() => {}} />)
+    vi.spyOn(api, 'getWorkout').mockResolvedValue(hike)
+    const save = vi.spyOn(api, 'updateWorkout').mockResolvedValue({ ...hike, name: 'Morning hike' })
+    renderWithProviders(<ActivityForm open sessionId={hike.id} onClose={() => {}} />)
 
-    fireEvent.change(await screen.findByLabelText(/Activity/), { target: { value: 'hike' } })
-    fireEvent.click(screen.getByText('Draw'))
-    // The mocked map stub drops two waypoints when clicked.
-    fireEvent.click(screen.getByText('stub-add-2-points'))
-    fireEvent.click(screen.getByText(/Measure route \(2 pts\)/))
+    expect(await screen.findByLabelText('Distance (mi)')).toHaveValue(5)
+    expect(screen.getByLabelText('Elevation gain (ft)')).toHaveValue(1001)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Morning hike' } })
+    fireEvent.click(screen.getByText('Save'))
 
-    await waitFor(() => expect(measure).toHaveBeenCalledTimes(1))
-    expect(measure.mock.calls[0][0]).toHaveLength(2)
-    await waitFor(() => expect((screen.getByLabelText(/Distance/) as HTMLInputElement).value).toBe('5'))
-    fireEvent.click(screen.getByText('Log activity'))
-    await waitFor(() => expect(log).toHaveBeenCalled())
-    expect(log.mock.calls[0][0].source).toBe('route_draw')
-  })
-
-  it('gpx import fills distance + duration and logs source gpx', async () => {
-    vi.spyOn(api, 'listActivityTemplates').mockResolvedValue(TEMPLATES)
-    vi.spyOn(api, 'importGpx').mockResolvedValue({
-      distance_m: 8046,
-      elevation_gain_m: 305,
-      point_count: 100,
-      duration_s: 7200,
-    })
-    const log = vi.spyOn(api, 'logActivity').mockResolvedValue(activityResult('Hike'))
-    renderWithProviders(<ActivityForm open onClose={() => {}} />)
-
-    fireEvent.change(await screen.findByLabelText(/Activity/), { target: { value: 'hike' } })
-    fireEvent.click(screen.getByText('GPX'))
-    const file = new File(['<gpx></gpx>'], 'hike.gpx', { type: 'application/gpx+xml' })
-    fireEvent.change(screen.getByLabelText('gpx file'), { target: { files: [file] } })
-
-    // 8046 m ⇒ 5 mi distance; 7200 s ⇒ 2h.
-    await waitFor(() => expect((screen.getByLabelText(/Distance/) as HTMLInputElement).value).toBe('5'))
-    expect((screen.getByLabelText('hours') as HTMLInputElement).value).toBe('2')
-    fireEvent.click(screen.getByText('Log activity'))
-    await waitFor(() => expect(log).toHaveBeenCalled())
-    expect(log.mock.calls[0][0].source).toBe('gpx')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const [id, patch] = save.mock.calls[0]
+    expect(id).toBe(hike.id)
+    expect(patch.name).toBe('Morning hike')
+    expect(patch).not.toHaveProperty('distance')
+    expect(patch).not.toHaveProperty('elevation_gain')
+    expect(patch).not.toHaveProperty('source')
   })
 
   it('shows the planning block for a future date — with NO separate sport field', async () => {

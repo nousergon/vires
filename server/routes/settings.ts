@@ -6,7 +6,7 @@ import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
 import { column, row, timestamp, transaction } from '../db.ts';
 
-export function settings({ db, now }: Outside) {
+export function userSettings({ db, now }: Outside) {
   const read = row(
     db,
     Settings.extend({
@@ -18,29 +18,36 @@ export function settings({ db, now }: Outside) {
     }),
     `SELECT weight_unit, default_rest_seconds, default_sets, default_reps,
             timer_sound, timer_vibration, timer_notification, timer_keep_awake, preferred_weekdays
-       FROM user_settings WHERE user_id = ?`,
+       FROM user_settings WHERE user_id = ? AND tenant_id = ?`,
   );
   const create = db.prepare(
     `INSERT INTO user_settings (user_id, tenant_id, weight_unit, default_rest_seconds, default_sets, default_reps, updated_at)
      VALUES (?, ?, 'lb', 90, 3, 8, ?)`,
   );
+
+  function getOrCreate({ user, tenant }: Signed['Variables']) {
+    const current = read(user, tenant);
+    if (current) return current;
+    create.run(user, tenant, timestamp(now()));
+    const created = read(user, tenant);
+    if (!created) throw new Error('Settings missing after insert');
+    return created;
+  }
+
+  return { read, getOrCreate };
+}
+
+export function settings(outside: Outside) {
+  const { db, now } = outside;
+  const { read, getOrCreate } = userSettings(outside);
   const update = db.prepare(
     `UPDATE user_settings SET weight_unit = ?, default_rest_seconds = ?, default_sets = ?, default_reps = ?,
             timer_sound = ?, timer_vibration = ?, timer_notification = ?, timer_keep_awake = ?,
             preferred_weekdays = ?, updated_at = ? WHERE user_id = ?`,
   );
 
-  function getOrCreate({ user, tenant }: Signed['Variables']) {
-    const current = read(user);
-    if (current) return current;
-    create.run(user, tenant, timestamp(now()));
-    const created = read(user);
-    if (!created) throw new Error('Settings missing after insert');
-    return created;
-  }
-
   return new Hono<Signed>()
-    .get('/settings', (c) => c.json(read(c.var.user) ?? transaction(db, () => getOrCreate(c.var))))
+    .get('/settings', (c) => c.json(read(c.var.user, c.var.tenant) ?? transaction(db, () => getOrCreate(c.var))))
     .put('/settings', async (c) => {
       const body = await c.req.json<unknown>().catch(() => {
         throw new HTTPException(422, { message: 'Invalid JSON' });

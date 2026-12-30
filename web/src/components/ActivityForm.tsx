@@ -8,11 +8,16 @@ import {
   type WorkoutSession,
 } from '../lib/api'
 import { useSettings } from '../lib/useSettings'
-import { fmtLoad } from '../lib/units'
+import { distanceUnit, elevationUnit, fmtLoad, metersToDistance, metersToElevation } from '../lib/units'
 import { isoDate } from '../lib/calendar'
 import { Button, Sheet, Spinner } from './ui'
-import RouteCapture from './RouteCapture'
-import { modeSource, type RouteMode } from '../lib/routeMode'
+
+const TERRAINS: { key: Terrain; label: string }[] = [
+  { key: 'road', label: 'Road' },
+  { key: 'trail', label: 'Trail' },
+  { key: 'offtrail', label: 'Off-trail' },
+  { key: 'snow', label: 'Snow' },
+]
 
 const REGIONS: { key: LoadRegions; label: string }[] = [
   { key: 'legs', label: 'Legs' },
@@ -97,10 +102,9 @@ export default function ActivityForm({
   const [intensity, setIntensity] = useState<LoadIntensity>('moderate')
   const [hours, setHours] = useState('')
   const [minutes, setMinutes] = useState('')
-  // Route capture — only surfaced for route-capable templates (walk/run/hike).
-  const [routeMode, setRouteMode] = useState<RouteMode>('manual')
-  const [distance, setDistance] = useState('')
-  const [elevation, setElevation] = useState('')
+  // Only PATCH typed values so display rounding never changes stored measurements.
+  const [distance, setDistance] = useState<string>()
+  const [elevation, setElevation] = useState<string>()
   const [terrain, setTerrain] = useState<Terrain>('trail')
   // Load-carriage — optional on every route-capable template.
   const [pack, setPack] = useState(() => localStorage.getItem(LAST_PACK) ?? '')
@@ -138,6 +142,8 @@ export default function ActivityForm({
   useEffect(() => {
     if (!open) return
     setResult(null)
+    setDistance(undefined)
+    setElevation(undefined)
     if (editing && existing) {
       setDate(isoDate(new Date(existing.started_at)))
       setTemplateKey(existing.activity?.template_key ?? 'custom')
@@ -147,8 +153,6 @@ export default function ActivityForm({
       const durS = existing.activity?.duration_s ?? 0
       setHours(durS ? String(Math.floor(durS / 3600)) : '')
       setMinutes(durS ? String(Math.floor((durS % 3600) / 60)) : '')
-      setDistance('')
-      setElevation('')
       setTerrain((existing.activity?.terrain as Terrain) ?? 'trail')
       setRecurWeekly(existing.activity?.recurrence === 'weekly')
       setEventEndDate(existing.activity?.event_end_date ?? '')
@@ -161,9 +165,6 @@ export default function ActivityForm({
       setIntensity('moderate')
       setHours('')
       setMinutes('')
-      setRouteMode('manual')
-      setDistance('')
-      setElevation('')
       setTerrain('trail')
       setRecurWeekly(false)
       setEventEndDate('')
@@ -178,6 +179,11 @@ export default function ActivityForm({
   })
 
   const isRouteCapable = templateKey !== 'custom' && !!templates.find((t) => t.key === templateKey)?.route_capable
+
+  const distanceM = existing?.activity?.distance_m
+  const elevationM = existing?.activity?.elevation_gain_m
+  const savedDistance = distanceM == null ? '' : Number(metersToDistance(distanceM, weight_unit).toFixed(2))
+  const savedElevation = elevationM == null ? '' : Math.round(metersToElevation(elevationM, weight_unit))
 
   function pickTemplate(key: string) {
     setTemplateKey(key)
@@ -211,10 +217,10 @@ export default function ActivityForm({
       intensity,
       ...(isRouteCapable
         ? {
-            distance: num(distance),
-            elevation_gain: num(elevation),
+            ...(distance !== undefined && { distance: num(distance) }),
+            ...(elevation !== undefined && { elevation_gain: num(elevation) }),
             terrain,
-            source: modeSource(routeMode),
+            ...(!editing && { source: 'manual' as const }),
             pack_weight: num(pack),
             bodyweight: num(body),
           }
@@ -384,23 +390,74 @@ export default function ActivityForm({
             </div>
           )}
 
-          {isRouteCapable ? (
-            <>
-              <RouteCapture
-                weightUnit={weight_unit}
-                mode={routeMode}
-                onModeChange={setRouteMode}
-                distance={distance}
-                onDistance={setDistance}
-                elevation={elevation}
-                onElevation={setElevation}
-                hours={hours}
-                onHours={setHours}
-                minutes={minutes}
-                onMinutes={setMinutes}
-                terrain={terrain}
-                onTerrain={setTerrain}
+          <Field label="Duration">
+            <div className="flex items-center gap-2">
+              <input
+                className={inputCls}
+                type="number"
+                inputMode="numeric"
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+                placeholder="0"
+                aria-label="hours"
               />
+              <span className="text-slate-400">h</span>
+              <input
+                className={inputCls}
+                type="number"
+                inputMode="numeric"
+                value={minutes}
+                onChange={(e) => setMinutes(e.target.value)}
+                placeholder="0"
+                aria-label="minutes"
+              />
+              <span className="text-slate-400">m</span>
+            </div>
+          </Field>
+
+          {isRouteCapable && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={`Distance (${distanceUnit(weight_unit)})`}>
+                  <input
+                    className={inputCls}
+                    type="number"
+                    inputMode="decimal"
+                    value={distance ?? savedDistance}
+                    onChange={(e) => setDistance(e.target.value)}
+                    placeholder="—"
+                  />
+                </Field>
+                <Field label={`Elevation gain (${elevationUnit(weight_unit)})`}>
+                  <input
+                    className={inputCls}
+                    type="number"
+                    inputMode="decimal"
+                    value={elevation ?? savedElevation}
+                    onChange={(e) => setElevation(e.target.value)}
+                    placeholder="—"
+                  />
+                </Field>
+              </div>
+
+              <Field label="Terrain">
+                <div className="flex gap-2">
+                  {TERRAINS.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setTerrain(t.key)}
+                      className={`flex-1 rounded-lg py-1.5 text-sm ${
+                        terrain === t.key
+                          ? 'bg-amber-500 font-semibold text-slate-950'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </Field>
 
               {/* Never required — most walks/runs get logged with no pack at all. */}
               <Field label={`Pack weight (${weight_unit}, optional)`}>
@@ -439,31 +496,6 @@ export default function ActivityForm({
                 </Field>
               )}
             </>
-          ) : (
-            <Field label="Duration">
-              <div className="flex items-center gap-2">
-                <input
-                  className={inputCls}
-                  type="number"
-                  inputMode="numeric"
-                  value={hours}
-                  onChange={(e) => setHours(e.target.value)}
-                  placeholder="0"
-                  aria-label="hours"
-                />
-                <span className="text-slate-400">h</span>
-                <input
-                  className={inputCls}
-                  type="number"
-                  inputMode="numeric"
-                  value={minutes}
-                  onChange={(e) => setMinutes(e.target.value)}
-                  placeholder="0"
-                  aria-label="minutes"
-                />
-                <span className="text-slate-400">m</span>
-              </div>
-            </Field>
           )}
 
           {/* Template-prefilled but always editable — a custom entry still needs a

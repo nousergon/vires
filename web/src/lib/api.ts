@@ -1,9 +1,8 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
-import {
-  type CalendarEntry, PlannedWorkout, type PlannedWorkoutCreate, type PlannedWorkoutUpdate, type ProgramSummary,
-} from '../../../shared/calendar'
+import type { ActivityLogInput, MaterializeOccurrence, WorkoutSessionUpdate } from '../../../shared/activity'
+import { type CalendarEntry, PlannedWorkout, type ProgramSummary } from '../../../shared/calendar'
 import { type ProgramPreview, type ProgramSpec, WorkoutPreview, type WorkoutRequest } from '../../../shared/coach'
 import {
   Exercise, type CreateResult, type ExerciseInput,
@@ -18,11 +17,11 @@ import type { Me } from '../../../shared/me'
 import type { ProgramModifyPreview, SavedProgram } from '../../../shared/program'
 import type { ExerciseRecords, RecordWindow } from '../../../shared/record'
 import type {
-  Template, TemplateCreate, TemplateSummary, TemplateUpdate,
+  Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
-  ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
+  ActivityTemplate,
   SessionExercise, SessionExerciseIn, SessionExerciseReorder, SessionExerciseReplace, SessionExerciseUpdate,
   SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
 } from '../../../shared/workout'
@@ -81,90 +80,7 @@ export type {
   Recurrence, SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 
-export type Terrain = 'treadmill' | 'road' | 'trail' | 'offtrail' | 'snow'
-
-export type RouteSource = 'manual' | 'route_search' | 'route_draw' | 'gpx' | 'health'
-
-// Quick-log / create payload — numbers in the account's DISPLAY units
-// (server converts). A future started_at with no other event fields is a
-// plain "planned activity"; recurrence/event_end_date/objective_id are the
-// event-only axes (formerly a separate CalendarEvent create).
-export interface ActivityLogInput {
-  name: string
-  template_key?: string
-  duration_s?: number | null
-  regions: LoadRegions
-  intensity: LoadIntensity
-  // ISO datetime — omit to default to now server-side; set to backdate OR
-  // future-date (a future date leaves ended_at null server-side).
-  started_at?: string | null
-  // Route capture — optional for every template.
-  distance?: number | null
-  elevation_gain?: number | null
-  terrain?: Terrain
-  source?: RouteSource
-  // Load-carriage — never required. bodyweight is required IFF pack_weight
-  // is given (server-validated).
-  pack_weight?: number | null
-  bodyweight?: number | null
-  // Event-merge fields.
-  sport?: string | null
-  recurrence?: Recurrence
-  event_end_date?: string | null
-  objective_id?: number | null
-}
-
-// Partial update to a session (PATCH /workouts/{id}) — edits a still-open
-// future/planned activity, OR closes one out by including ended_at ("log
-// what actually happened"). Only send the fields you're changing.
-export interface WorkoutSessionUpdate {
-  name?: string
-  started_at?: string
-  ended_at?: string
-  notes?: string | null
-  // Session-tracking fields — valid on any session type. `tags` replaces the
-  // whole list; the 1–10 ratings can be revised after finishing.
-  tags?: string[]
-  energy_level?: number | null
-  workout_intensity?: number | null
-  challenge_level?: number | null
-  template_key?: string
-  duration_s?: number | null
-  regions?: LoadRegions
-  intensity?: LoadIntensity
-  distance?: number | null
-  elevation_gain?: number | null
-  terrain?: Terrain
-  source?: RouteSource
-  pack_weight?: number | null
-  bodyweight?: number | null
-  sport?: string | null
-  recurrence?: Recurrence
-  event_end_date?: string | null
-  objective_id?: number | null
-}
-
-// ---- route derivation (trail search / draw / GPX) ------------------------- //
-export interface RoutePoint {
-  lat: number
-  lon: number
-  ele_m?: number | null
-}
-
-// Canonical SI route stats (the UI converts to display units to prefill fields).
-export interface RouteStats {
-  distance_m: number
-  elevation_gain_m: number | null
-  point_count: number
-  duration_s: number | null
-}
-
-export interface TrailCandidate {
-  osm_id: number
-  name: string
-  distance_m: number
-  points: RoutePoint[]
-}
+export type { ActivityLogInput, Terrain, WorkoutSessionUpdate } from '../../../shared/activity'
 
 export type {
   SwapFeedback, Template, TemplateExercise, TemplateExerciseInput, TemplateSummary,
@@ -225,15 +141,6 @@ export const api = {
   listActivityTemplates: () => req<ActivityTemplate[]>('/workouts/activity-templates'),
   logActivity: (body: ActivityLogInput) =>
     req<WorkoutSession>('/workouts/activity', { method: 'POST', body: JSON.stringify(body) }),
-  // route derivation — all three feed the same editable activity route fields
-  searchTrails: (q: string) =>
-    req<{ candidates: TrailCandidate[]; provider_ok: boolean }>(
-      `/routes/search?q=${encodeURIComponent(q)}`,
-    ),
-  measureRoute: (points: RoutePoint[]) =>
-    req<RouteStats>('/routes/measure', { method: 'POST', body: JSON.stringify({ points }) }),
-  importGpx: (gpxText: string) =>
-    req<RouteStats>('/routes/import-gpx', { method: 'POST', body: gpxText }),
   listWorkouts: () => req<WorkoutSummary[]>('/workouts'),
   // Every tag the user has ever applied to a session, most-used first —
   // powers the tag quick-complete chips in TagsEditor.
@@ -244,7 +151,7 @@ export const api = {
   // Materializes one virtual (expanded-on-read) occurrence of a recurring
   // activity into a real, linked row — idempotent (re-tapping an
   // already-materialized occurrence just returns it).
-  materializeOccurrence: (id: number, occurrenceDate: string) =>
+  materializeOccurrence: (id: number, occurrenceDate: MaterializeOccurrence['occurrence_date']) =>
     req<WorkoutSession>(`/workouts/${id}/occurrences`, {
       method: 'POST',
       body: JSON.stringify({ occurrence_date: occurrenceDate }),
@@ -312,7 +219,13 @@ export const api = {
   calendar: (start: string, end: string) =>
     req<CalendarEntry[]>(`/plan/calendar?start=${start}&end=${end}`),
   getPlanned: (id: number) => req<PlannedWorkout>(`/plan/planned/${id}`),
-  createPlanned: async (body: PlannedWorkoutCreate) => {
+  createPlanned: async (body: {
+    scheduled_date: string
+    template_id?: number | null
+    name?: string | null
+    notes?: string | null
+    exercises?: TemplateExerciseInput[]
+  }) => {
     const saved = await req<PlannedWorkout>('/plan/planned', { method: 'POST', body: JSON.stringify(body) })
     if (body.exercises) {
       const result = PlannedWorkout.safeParse(saved)
@@ -324,7 +237,7 @@ export const api = {
   },
   updatePlanned: (
     id: number,
-    body: PlannedWorkoutUpdate,
+    body: Partial<{ scheduled_date: string; name: string; notes: string; status: string }>,
   ) => req<PlannedWorkout>(`/plan/planned/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deletePlanned: (id: number) => req<void>(`/plan/planned/${id}`, { method: 'DELETE' }),
   startPlanned: (id: number) =>
@@ -368,31 +281,6 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ spec, name: name ?? null }),
     }),
-  // Speech-to-text: POST the raw audio blob (not JSON), get back transcribed text.
-  transcribe: async (blob: Blob): Promise<string> => {
-    // Raw-body upload, so it can't go through req() — but it still needs the
-    // shared-identity bearer: since the phase-2 cutover there is no cookie
-    // fallback, and without it the endpoint 401s "Not authenticated".
-    const token = await getIdentityToken()
-    const res = await fetch(`${BASE}/coach/transcribe`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': blob.type || 'audio/webm',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: blob,
-    })
-    if (!res.ok) {
-      let detail = res.statusText
-      try {
-        detail = (await res.json()).detail ?? detail
-      } catch {
-        /* non-JSON error body */
-      }
-      throw new Error(`${res.status}: ${detail}`)
-    }
-    return ((await res.json()).text as string) ?? ''
-  },
 
   // objectives / constraints
   activeObjective: () => req<ActiveObjective>('/objectives/active'),
