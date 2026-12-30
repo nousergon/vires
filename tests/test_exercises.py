@@ -8,25 +8,32 @@ from unittest import mock
 
 import numpy as np
 import pytest
+from sqlalchemy import select
 
 from api.config import get_settings
 from api.db.models import Exercise, Tenant
 from api.services import embedder
 
 
-def test_list_exercises_includes_catalog_and_own_only_in_id_order(client, db):
+def test_list_exercises_excludes_synonym_rows_and_other_tenants(client, db):
+    deadlift_id = db.scalar(select(Exercise.id).where(Exercise.name == "Romanian Deadlift"))
+    assert deadlift_id is not None
     db.add(Tenant(id="other", name="Other"))
     db.flush()
     for tenant, name in [(get_settings().dev_tenant_id, "Mine"), ("other", "Private")]:
         db.add(Exercise(tenant_id=tenant, name=name, canonical_name=name.lower(), provenance="user"))
+    synonym = Exercise(name="RDL", canonical_name="rdl", canonical_exercise_id=deadlift_id)
+    db.add(synonym)
     db.commit()
 
     response = client.get("/app/api/exercises")
     assert response.status_code == 200
     exercises = response.json()
-    assert [ex["id"] for ex in exercises] == sorted(ex["id"] for ex in exercises)
+    ids = [ex["id"] for ex in exercises]
+    assert ids == sorted(ids)
+    assert synonym.id not in ids
     assert [ex["name"] for ex in exercises if ex["provenance"] == "user"] == ["Mine"]
-    assert "RDL" in next(ex["aliases"] for ex in exercises if ex["name"] == "Romanian Deadlift")
+    assert "RDL" in next(ex["aliases"] for ex in exercises if ex["id"] == deadlift_id)
 
 
 def test_search_keyword_acronym(client):

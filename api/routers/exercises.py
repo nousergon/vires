@@ -41,7 +41,10 @@ def list_exercises(
     exercises = db.scalars(
         select(Exercise)
         .options(selectinload(Exercise.aliases))
-        .where(or_(Exercise.tenant_id.is_(None), Exercise.tenant_id == ident.tenant_id))
+        .where(
+            Exercise.canonical_exercise_id.is_(None),
+            or_(Exercise.tenant_id.is_(None), Exercise.tenant_id == ident.tenant_id),
+        )
         .order_by(Exercise.id)
     )
     return [to_out(ex) for ex in exercises]
