@@ -57,6 +57,9 @@ for (const name of BUILT) {
     const part = parts.find(({ part }) => part === name);
     assert.ok(part, `requests.json has no part ${name}`);
     const db = sampleDatabase();
+    // The Python recorder stubs generate_spec before grounding. Give its carry answer a real search hit.
+    if (name === 'coach: a changed plan')
+      db.exec(`UPDATE objectives SET demands_profile = '{"search_terms":["farmer"]}' WHERE id = 1`);
     const before = tables(db);
     let time = Date.parse(start);
     let model: unknown;

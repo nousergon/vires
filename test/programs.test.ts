@@ -82,9 +82,38 @@ test('an invalid revision rolls back authored routines and leaves the running pl
   }
 });
 
+test('a revision without objective search terms cannot author a routine from the catalog', async () => {
+  const db = sampleDatabase();
+  const changes = db.prepare('SELECT total_changes()');
+  const before = changes.get();
+  const prompts: string[] = [];
+  const ask = sampleApp({
+    db,
+    askModel: async (messages) => {
+      prompts.push(messages[1]?.content ?? '');
+      return {
+        name: 'Another day',
+        ...phase,
+        schedule: [{ routine_key: 'extra', weekday: 'monday' }],
+        new_routines: [{ key: 'extra', name: 'Extra', exercises: [{ exercise_id: 20 }] }],
+      };
+    },
+  });
+  const response = await ask('/app/api/coach/programs/1/modify', {
+    method: 'POST',
+    body: JSON.stringify({ message: 'Add carries' }),
+  });
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { detail: 'Coach could not modify the plan' });
+  assert.equal(prompts.length, 2);
+  for (const prompt of prompts) assert.doesNotMatch(prompt, /"exercise_catalog":/);
+  assert.deepEqual(changes.get(), before);
+});
+
 test('a revision cannot add a private exercise or bypass an injury block through the catalog', async () => {
   const db = sampleDatabase();
-  db.exec("INSERT INTO ailment_check_ins VALUES (4, 2, '2028-05-09', 8, NULL, '2028-05-09')");
+  db.exec(`UPDATE objectives SET demands_profile = '{"search_terms":["walk","ZQ"]}' WHERE id = 1;
+    INSERT INTO ailment_check_ins VALUES (4, 2, '2028-05-09', 8, NULL, '2028-05-09')`);
   for (const exercise_id of [20, 22]) {
     const ask = sampleApp({
       db,

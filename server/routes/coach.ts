@@ -85,7 +85,7 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
 
   async function preview(owner: Owner, request: GenerateRequest, date: Date, modifying = false) {
     if (!outside.askModel) throw unavailable();
-    const context = read(owner, modifying);
+    const context = read(owner);
     if (!modifying && !context.routines.length && !context.exercises.length)
       throw new HTTPException(400, { message: 'Create a routine or set an objective before asking the coach.' });
     const { spec, exercises } = await ask(outside.askModel, coachPromptPath, context, date, request).catch((error) => {
