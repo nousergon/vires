@@ -11,12 +11,13 @@ import type {
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
 } from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
+import type { ExerciseRecords, RecordWindow } from '../../../shared/record'
 import type {
   CalendarEntry, Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
-  ActivityTemplate, ExerciseRecords, LoadIntensity, LoadRegions, RecordWindow, Recurrence,
+  ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
   SessionExercise, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
@@ -68,8 +69,9 @@ export type {
 } from '../../../shared/exercise'
 const exerciseList = Exercise.array()
 
+export type { ExerciseRecords, RecordMetric, RecordWindow } from '../../../shared/record'
 export type {
-  ActivityDetail, ActivityTemplate, ExerciseRecords, LoadIntensity, LoadRegions, RecordMetric, RecordWindow,
+  ActivityDetail, ActivityTemplate, LoadIntensity, LoadRegions,
   Recurrence, SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 
