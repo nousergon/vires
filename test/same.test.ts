@@ -6,7 +6,15 @@ import type { Database } from '../server/db.ts';
 import { sampleApp, sampleDatabase } from './sample.ts';
 
 /** The parts of `requests.json` that this version answers. A change that builds one adds its name. */
-const BUILT = ['who is signed in', 'settings', 'limits', 'injuries: reading', 'injuries: saving'];
+const BUILT = [
+  'who is signed in',
+  'settings',
+  'limits',
+  'injuries: reading',
+  'injuries: saving',
+  'exercises: reading',
+  'exercises: saving',
+];
 
 const Row = z.record(z.string(), z.unknown());
 const Requests = z.object({
