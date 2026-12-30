@@ -26,7 +26,7 @@ import { workouts } from './routes/workouts.ts';
 /** What a part of the app may use. A test puts its own in. */
 export type Outside = { db: Database; now: () => Date; askModel?: AskModel };
 
-/** `exercises` owns the catalog. `workouts` owns the exercises and sets in a session. */
+/** `exercises` owns the catalog. `workouts` owns sessions, including activities, exercises and sets. */
 const parts = [me, settings, limits, exercises, routines, goals, workouts, records, calendar, plan, programs, coach];
 
 /** What this program is: its version, and the folder with the built screens that belong to it. */
