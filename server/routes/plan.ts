@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type HonoRequest } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import {
@@ -6,6 +6,7 @@ import {
   PlannedExercise,
   PlannedWorkout,
   PlannedWorkoutCreate,
+  PlannedWorkoutUpdate,
   ProgramSummary,
 } from '../../shared/calendar.ts';
 import { ExerciseBrief } from '../../shared/exercise.ts';
@@ -13,6 +14,7 @@ import { Program } from '../../shared/program.ts';
 import { Integer, type TemplateExerciseInput } from '../../shared/routine.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
+import { Calendar, planMoves } from '../core/moves.ts';
 import { column, type Database, row, timestamp, transaction } from '../db.ts';
 
 const Header = PlannedWorkout.omit({ exercises: true });
@@ -30,6 +32,7 @@ const Change = PlanChangeEvent.extend({
   created_at: Time,
 });
 
+const missingWorkout = 'Planned workout not found';
 const owned = 'user_id = ? AND tenant_id = ? AND id = ?';
 const fields =
   "p.id, p.name, p.goal_text, NULLIF(json_extract(p.spec, '$.coach_summary'), '') AS coach_summary, p.objective_id, p.start_date, p.end_date, p.status";
@@ -54,7 +57,7 @@ function plannedWorkout(db: Database) {
   );
   return ({ user, tenant }: Signed['Variables'], id: number) => {
     const header = planned(user, tenant, id);
-    if (!header) throw new HTTPException(404, { message: 'Planned workout not found' });
+    if (!header) throw new HTTPException(404, { message: missingWorkout });
     const exercises = Item.array()
       .parse(items.all(user, tenant, id))
       .map(({ exercise_id, ...item }) => ({ ...item, exercise: exercise(user, tenant, exercise_id) }));
@@ -110,6 +113,14 @@ export function addPlannedExercises(db: Database) {
   };
 }
 
+async function json(req: HonoRequest) {
+  return req.json<unknown>().catch(() => {
+    throw new HTTPException(422, { message: 'Invalid JSON' });
+  });
+}
+
+const statuses = ['completed', 'planned', 'skipped'];
+
 export function plan({ db, now }: Outside) {
   const workout = plannedWorkout(db);
   const template = row(db, Header.pick({ name: true }), `SELECT name FROM workout_templates WHERE ${owned}`);
@@ -119,14 +130,29 @@ export function plan({ db, now }: Outside) {
   const insert = db.prepare(`INSERT INTO planned_workouts (user_id, tenant_id, template_id, scheduled_date, name,
     notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`);
   const addExercises = addPlannedExercises(db);
+  const update = db.prepare(`UPDATE planned_workouts SET scheduled_date = ?, name = ?, notes = ?, status = ?
+    WHERE ${owned}`);
+  const removeItem = db.prepare(`DELETE FROM planned_exercises WHERE id = ?
+    AND planned_workout_id IN (SELECT id FROM planned_workouts WHERE ${owned})`);
+  const unlink = db.prepare(`UPDATE workout_sessions SET planned_workout_id = NULL
+    WHERE user_id = ? AND tenant_id = ? AND planned_workout_id = ?`);
+  const remove = db.prepare(`DELETE FROM planned_workouts WHERE ${owned}`);
+  const missed = db.prepare(`SELECT w.id, w.scheduled_date, p.end_date AS program_end
+    FROM planned_workouts w LEFT JOIN programs p
+      ON p.id = w.program_id AND p.user_id = w.user_id AND p.tenant_id = w.tenant_id
+    WHERE w.user_id = ? AND w.tenant_id = ? AND w.status = 'planned'
+      AND w.session_id IS NULL AND w.scheduled_date < ?`);
+  const taken = db.prepare(`SELECT scheduled_date FROM planned_workouts
+    WHERE user_id = ? AND tenant_id = ? AND scheduled_date >= ?`);
+  const activities = db.prepare(`SELECT substr(s.started_at, 1, 10) AS date, a.event_end_date AS end_date,
+    a.recurrence, a.intensity FROM workout_sessions s JOIN activity_details a ON a.session_id = s.id
+    WHERE s.user_id = ? AND s.tenant_id = ? AND s.session_type = 'activity'`);
+  const move = db.prepare(`UPDATE planned_workouts SET rescheduled_from = scheduled_date, scheduled_date = ?
+    WHERE ${owned}`);
   return new Hono<Signed>()
     .post('/plan/planned', async (c) => {
       const { user, tenant } = c.var;
-      const body = PlannedWorkoutCreate.parse(
-        await c.req.json().catch(() => {
-          throw new HTTPException(422, { message: 'Invalid JSON' });
-        }),
-      );
+      const body = PlannedWorkoutCreate.parse(await json(c.req));
       const saved = transaction(db, () => {
         const { template_id, scheduled_date, notes } = body;
         let { name, exercises } = body;
@@ -152,7 +178,58 @@ export function plan({ db, now }: Outside) {
       });
       return c.json(saved, 201);
     })
-    .get('/plan/planned/:id', (c) => c.json(workout(c.var, Integer.parse(c.req.param('id')))));
+    .get('/plan/planned/:id', (c) => c.json(workout(c.var, Integer.parse(c.req.param('id')))))
+    .patch('/plan/planned/:id', async (c) => {
+      const id = Integer.parse(c.req.param('id'));
+      const body = PlannedWorkoutUpdate.parse(await json(c.req));
+      const key = [c.var.user, c.var.tenant, id];
+      const saved = transaction(db, () => {
+        const previous = workout(c.var, id);
+        if (body.status != null && !statuses.includes(body.status)) {
+          throw new HTTPException(400, { message: `status must be one of ['${statuses.join("', '")}']` });
+        }
+        update.run(
+          body.scheduled_date ?? previous.scheduled_date,
+          body.name ?? previous.name,
+          body.notes ?? previous.notes,
+          body.status ?? previous.status,
+          ...key,
+        );
+        if (body.exercises) {
+          // Allocate new ids before deleting the previous prescription, as in Python.
+          addExercises(c.var, id, body.exercises);
+          for (const item of previous.exercises) removeItem.run(item.id, ...key);
+        }
+        return workout(c.var, id);
+      });
+      return c.json(saved);
+    })
+    .delete('/plan/planned/:id', (c) => {
+      const key = [c.var.user, c.var.tenant, Integer.parse(c.req.param('id'))];
+      transaction(db, () => {
+        unlink.run(...key);
+        if (!remove.run(...key).changes) throw new HTTPException(404, { message: missingWorkout });
+      });
+      return c.body(null, 204);
+    })
+    .post('/plan/reschedule-missed', (c) => {
+      const { user, tenant } = c.var;
+      const moved = transaction(db, () => {
+        const today = now().toISOString().slice(0, 10);
+        const overdue = Calendar.shape.missed.parse(missed.all(user, tenant, today));
+        if (!overdue.length) return [];
+        const moves = planMoves(today, {
+          missed: overdue,
+          taken: Calendar.shape.taken.parse(taken.all(user, tenant, today).map((w) => w.scheduled_date)),
+          activities: Calendar.shape.activities.parse(activities.all(user, tenant)),
+        });
+        return moves.map(({ id, to }) => {
+          move.run(to, user, tenant, id);
+          return workout(c.var, id);
+        });
+      });
+      return c.json(moved);
+    });
 }
 
 export function programs({ db }: Outside) {
