@@ -107,13 +107,14 @@ function events(rows: z.infer<typeof Event>[], today: string, timeline: z.infer<
 const lowerBody = /knee|leg|quad|hamstring|calf|calves|ankle|shin|hip|glute|thigh|acl|mcl|meniscus|patell/i;
 const legMuscles = new Set(['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors']);
 
-function gate(ailments: { label: string; latest_severity: number | null }[]) {
+export function ailmentGate(ailments: { label: string; latest_severity: number | null }[]) {
   const flags = ailments.filter((a) => lowerBody.test(a.label) && a.latest_severity !== null && a.latest_severity >= 5);
-  const blocked = flags.some((a) => a.latest_severity !== null && a.latest_severity >= 8);
-  return ({ primary_muscles, secondary_muscles }: z.infer<typeof Candidate> | z.infer<typeof Item>) => {
+  const blocked = flags.filter((a) => a.latest_severity !== null && a.latest_severity >= 8);
+  function check({ primary_muscles, secondary_muscles }: Pick<Exercise, 'primary_muscles' | 'secondary_muscles'>) {
     if (!flags.length || ![...primary_muscles, ...secondary_muscles].some((m) => legMuscles.has(m))) return null;
-    return blocked ? 'block' : 'warn';
-  };
+    return blocked.length ? 'block' : 'warn';
+  }
+  return { flags, blocked, check };
 }
 
 /** Prepare once. The result of each read also serves as the plan materializer's PlanContext. */
@@ -188,7 +189,7 @@ export function coachContext({ db, now }: Outside) {
   function candidates(
     owner: Signed['Variables'],
     profile: Objective['demands_profile'],
-    check: ReturnType<typeof gate>,
+    check: ReturnType<typeof ailmentGate>['check'],
   ) {
     const terms = z.array(z.string()).parse(profile?.search_terms ?? []);
     const found = new Map<number, Omit<z.infer<typeof Candidate>, 'secondary_muscles'> & { gate: 'warn' | null }>();
@@ -236,7 +237,7 @@ export function coachContext({ db, now }: Outside) {
           check_ins: history.filter((c) => c.check_in_date >= since),
         };
       });
-    const check = gate(ailments);
+    const { check } = ailmentGate(ailments);
     const templates = Routine.omit({ exercises: true }).array().parse(routines.all(user, tenant));
     return {
       ...preferences,

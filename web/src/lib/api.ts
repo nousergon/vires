@@ -21,7 +21,7 @@ import type {
 import type { Settings } from '../../../shared/settings'
 import type {
   ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
-  SessionExercise, SetEntry, WorkoutSession, WorkoutSummary,
+  SessionExercise, SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
@@ -218,11 +218,7 @@ export const api = {
   deleteTemplate: (id: number) => req<void>(`/templates/${id}`, { method: 'DELETE' }),
 
   // workouts
-  startWorkout: (body: {
-    template_id?: number | null
-    name?: string | null
-    tags?: string[]
-  }) => req<WorkoutSession>('/workouts', { method: 'POST', body: JSON.stringify(body) }),
+  startWorkout: (body: WorkoutStart) => req<WorkoutSession>('/workouts', { method: 'POST', body: JSON.stringify(body) }),
   listActivityTemplates: () => req<ActivityTemplate[]>('/workouts/activity-templates'),
   logActivity: (body: ActivityLogInput) =>
     req<WorkoutSession>('/workouts/activity', { method: 'POST', body: JSON.stringify(body) }),
@@ -300,35 +296,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ exercise_id: exerciseId }),
     }),
-  logSet: (
-    sessionId: number,
-    seId: number,
-    body: {
-      reps?: number | null
-      weight?: number | null
-      rpe?: number | null
-      duration_seconds?: number | null
-      is_warmup?: boolean
-      done?: boolean
-    },
-  ) =>
+  logSet: (sessionId: number, seId: number, body: SetIn) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateSet: (
-    sessionId: number,
-    seId: number,
-    setId: number,
-    body: Partial<{
-      reps: number
-      weight: number
-      rpe: number
-      duration_seconds: number
-      is_warmup: boolean
-      done: boolean
-    }>,
-  ) =>
+  updateSet: (sessionId: number, seId: number, setId: number, body: SetUpdate) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets/${setId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
