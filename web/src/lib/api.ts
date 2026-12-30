@@ -2,6 +2,7 @@
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
 import type { CalendarEntry, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
+import type { ProgramPreview, ProgramSpec } from '../../../shared/coach'
 import {
   Exercise, type CreateResult, type ExerciseInput,
   type ExercisePerformance, type ExerciseSuggestion,
@@ -170,85 +171,9 @@ export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 // ---- plan / calendar / coach ---------------------------------------------- //
 export type { CalendarEntry, PlannedExercise, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
 
-// The coach's declarative spec — resent verbatim for a refine turn.
-export interface ProgressionCurve {
-  mode: string
-  start: number
-  end: number
-  steps?: number | null
-}
-export interface ExerciseProgression {
-  template_id?: number | null
-  routine_key?: string | null
-  exercise_id?: number | null
-  sets?: number | null
-  reps?: ProgressionCurve | null
-  weight?: ProgressionCurve | null
-  seed_weight?: number | null
-}
-export interface ScheduleEntry {
-  template_id?: number | null
-  routine_key?: string | null
-  weekday: string // lowercase day name, e.g. 'monday'
-}
-// A routine the coach authors for the objective (persisted on save).
-export interface RoutineExerciseSpec {
-  exercise_id: number
-  sets?: number | null
-  reps?: number | null
-  weight?: number | null
-  duration_seconds?: number | null
-  rest_seconds?: number | null
-}
-export interface RoutineSpec {
-  key: string
-  name: string
-  exercises: RoutineExerciseSpec[]
-}
-export interface ProgramSpec {
-  name: string
-  start_date: string
-  duration_weeks: number
-  new_routines: RoutineSpec[]
-  schedule: ScheduleEntry[]
-  progressions: ExerciseProgression[]
-  deload_weeks: number[]
-  coach_summary: string
-}
-
-export interface PlannedExercisePreview {
-  exercise_id: number
-  exercise_name: string
-  order_index: number
-  target_sets: number | null
-  target_reps: number | null
-  target_weight: number | null
-  target_duration_seconds: number | null
-  rest_seconds: number | null
-  notes: string | null
-}
-export interface PlannedWorkoutPreview {
-  template_id: number | null
-  scheduled_date: string
-  name: string
-  week_index: number | null
-  exercises: PlannedExercisePreview[]
-}
-export interface CreatedRoutinePreview {
-  key: string
-  name: string
-  exercise_names: string[]
-}
-export interface ProgramPreview {
-  name: string
-  coach_summary: string
-  start_date: string
-  end_date: string
-  weight_unit: string
-  spec: ProgramSpec
-  planned_workouts: PlannedWorkoutPreview[]
-  created_routines: CreatedRoutinePreview[]
-}
+export type {
+  CreatedRoutinePreview, PlannedExercisePreview, PlannedWorkoutPreview, ProgramPreview, ProgramSpec,
+} from '../../../shared/coach'
 
 export interface FeedUrl {
   token: string
