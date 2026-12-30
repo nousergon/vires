@@ -3,10 +3,11 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { PlanChangeEvent, PlannedExercise, PlannedWorkout, ProgramSummary } from '../../shared/calendar.ts';
 import { ExerciseBrief } from '../../shared/exercise.ts';
+import { Program } from '../../shared/program.ts';
 import { Integer } from '../../shared/routine.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
-import { column, row } from '../db.ts';
+import { column, type Database, row, transaction } from '../db.ts';
 
 const Header = PlannedWorkout.omit({ exercises: true });
 const Item = PlannedExercise.omit({ exercise: true }).extend({ exercise_id: z.int() });
@@ -14,16 +15,20 @@ const Brief = ExerciseBrief.extend({
   primary_muscles: column.json.pipe(ExerciseBrief.shape.primary_muscles),
   is_timed: column.flag,
 });
+const Time = z
+  .string()
+  .transform((value) => `${value.replace(' ', 'T').replace(/\.000000$/, '')}Z`)
+  .pipe(z.iso.datetime());
 const Change = PlanChangeEvent.extend({
   detail: column.json.nullable().pipe(PlanChangeEvent.shape.detail),
-  created_at: z
-    .string()
-    .transform((value) => `${value.replace(' ', 'T').replace(/\.000000$/, '')}Z`)
-    .pipe(PlanChangeEvent.shape.created_at),
+  created_at: Time,
 });
 
-export function plan({ db }: Outside) {
-  const owned = 'user_id = ? AND tenant_id = ? AND id = ?';
+const owned = 'user_id = ? AND tenant_id = ? AND id = ?';
+const fields =
+  "p.id, p.name, p.goal_text, NULLIF(json_extract(p.spec, '$.coach_summary'), '') AS coach_summary, p.objective_id, p.start_date, p.end_date, p.status";
+
+function plannedWorkout(db: Database) {
   const planned = row(
     db,
     Header,
@@ -41,9 +46,45 @@ export function plan({ db }: Outside) {
     `SELECT id, name, primary_muscles, equipment, is_timed, movement_pattern FROM exercises
      WHERE (created_by_user_id IS NULL OR created_by_user_id = ?) AND (tenant_id IS NULL OR tenant_id = ?) AND id = ?`,
   );
+  return ({ user, tenant }: Signed['Variables'], id: number) => {
+    const header = planned(user, tenant, id);
+    if (!header) throw new HTTPException(404, { message: 'Planned workout not found' });
+    const exercises = Item.array()
+      .parse(items.all(user, tenant, id))
+      .map(({ exercise_id, ...item }) => ({ ...item, exercise: exercise(user, tenant, exercise_id) }));
+    return PlannedWorkout.parse({ ...header, exercises });
+  };
+}
+
+export function programDetail(db: Database) {
+  const workout = plannedWorkout(db);
+  const header = row(
+    db,
+    Program.omit({ planned_workouts: true }).extend({ created_at: Time }),
+    `SELECT ${fields}, p.notes, p.created_at FROM programs p WHERE ${owned}`,
+  );
+  const ids = db.prepare(`SELECT id FROM planned_workouts WHERE user_id = ? AND tenant_id = ? AND program_id = ?
+    ORDER BY scheduled_date, id`);
+  return (owner: Signed['Variables'], id: number) => {
+    const key = [owner.user, owner.tenant, id];
+    const program = header(...key);
+    if (!program) throw new HTTPException(404, { message: 'Program not found' });
+    const planned_workouts = Header.pick({ id: true })
+      .array()
+      .parse(ids.all(...key))
+      .map((w) => workout(owner, w.id));
+    return { ...program, planned_workouts };
+  };
+}
+
+export function plan({ db }: Outside) {
+  const workout = plannedWorkout(db);
+  return new Hono<Signed>().get('/plan/planned/:id', (c) => c.json(workout(c.var, Integer.parse(c.req.param('id')))));
+}
+
+export function programs({ db }: Outside) {
   const programs = db.prepare(
-    `SELECT p.id, p.name, p.goal_text, NULLIF(json_extract(p.spec, '$.coach_summary'), '') AS coach_summary,
-       p.objective_id, p.start_date, p.end_date, p.status, count(w.id) AS planned_count,
+    `SELECT ${fields}, count(w.id) AS planned_count,
        count(w.id) FILTER (WHERE w.status = 'completed') AS completed_count
      FROM programs p LEFT JOIN planned_workouts w
        ON w.program_id = p.id AND w.user_id = p.user_id AND w.tenant_id = p.tenant_id
@@ -56,22 +97,33 @@ export function plan({ db }: Outside) {
      ORDER BY created_at DESC, id DESC`,
   );
 
+  const unlink = db.prepare(
+    `UPDATE workout_sessions SET planned_workout_id = NULL WHERE user_id = ? AND tenant_id = ?
+       AND planned_workout_id IN (SELECT id FROM planned_workouts WHERE user_id = ? AND tenant_id = ? AND program_id = ?)`,
+  );
+  const remove = db.prepare(`DELETE FROM programs WHERE ${owned}`);
+
+  function requireProgram(user: string, tenant: string, id: number) {
+    if (!program.get(user, tenant, id)) throw new HTTPException(404, { message: 'Program not found' });
+  }
+
   return new Hono<Signed>()
-    .get('/plan/planned/:id', (c) => {
+    .delete('/plan/programs/:id', (c) => {
       const { user, tenant } = c.var;
       const id = Integer.parse(c.req.param('id'));
-      const header = planned(user, tenant, id);
-      if (!header) throw new HTTPException(404, { message: 'Planned workout not found' });
-      const exercises = Item.array()
-        .parse(items.all(user, tenant, id))
-        .map(({ exercise_id, ...item }) => ({ ...item, exercise: exercise(user, tenant, exercise_id) }));
-      return c.json(PlannedWorkout.parse({ ...header, exercises }));
+      transaction(db, () => {
+        requireProgram(user, tenant, id);
+        // The plan cascades to its scheduled workouts. The sessions and their sets stay in history.
+        unlink.run(user, tenant, user, tenant, id);
+        remove.run(user, tenant, id);
+      });
+      return c.body(null, 204);
     })
     .get('/plan/programs', (c) => c.json(ProgramSummary.array().parse(programs.all(c.var.user, c.var.tenant))))
     .get('/coach/programs/:id/changes', (c) => {
       const { user, tenant } = c.var;
       const id = Integer.parse(c.req.param('id'));
-      if (!program.get(user, tenant, id)) throw new HTTPException(404, { message: 'Program not found' });
+      requireProgram(user, tenant, id);
       return c.json(Change.array().parse(changes.all(user, tenant, id)));
     });
 }

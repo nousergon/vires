@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { z } from 'zod';
 import type { Database } from '../server/db.ts';
+import { Plan } from '../shared/plan.ts';
 import { sampleApp, sampleDatabase } from './sample.ts';
 
 /** The parts of `requests.json` that this version answers. A change that builds one adds its name. */
@@ -19,6 +20,8 @@ const BUILT = [
   'goals: reading',
   'goals: saving',
   'plan: reading',
+  'coach: a new plan',
+  'coach: a changed plan',
   'history',
   'records',
 ];
@@ -67,11 +70,23 @@ for (const name of BUILT) {
       assert.equal(got.status, status, `${where}: ${text}`);
       if (status === 204) assert.equal(text, '', where);
       // Why a body is refused may be said in other words.
-      else if (status !== 422) assert.deepEqual(JSON.parse(text), answer, where);
+      else if (status !== 422) assert.deepEqual(normalize(JSON.parse(text)), normalize(answer), where);
     }
     // `saved` has the tables that the Python version changed. Every other one must be as it was.
-    assert.deepEqual(tables(db), { ...before, ...part.saved });
+    assert.deepEqual(normalize(tables(db)), normalize({ ...before, ...part.saved }));
   });
+}
+
+// Python can return a flat spec in a preview or a stored program.
+function normalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalize);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      key === 'spec' && item !== null ? Plan.parse(item) : normalize(item),
+    ]),
+  );
 }
 
 /** Every table with its rows. The search index makes tables of its own, which only it understands. */

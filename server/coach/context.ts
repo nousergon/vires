@@ -180,33 +180,45 @@ export function coachContext({ db, now }: Outside) {
      ORDER BY (e.canonical_name = ?4) DESC, bm25(exercises_fts), e.id LIMIT 4`,
   );
 
+  const catalog = db.prepare(
+    `SELECT ${exercise}, e.equipment FROM exercises e
+     WHERE ${visible} AND e.canonical_exercise_id IS NULL ORDER BY e.id`,
+  );
+
   function candidates(
     owner: Signed['Variables'],
     profile: Objective['demands_profile'],
     check: ReturnType<typeof gate>,
+    modifying: boolean,
   ) {
     const terms = z.array(z.string()).parse(profile?.search_terms ?? []);
     const found = new Map<number, Omit<z.infer<typeof Candidate>, 'secondary_muscles'> & { gate: 'warn' | null }>();
-    for (const term of terms) {
-      // SQLite FTS5 prefix search, with the same literal tokens as api/services/search.py.
-      const name = term.toLowerCase().trim().replace(/\s+/g, ' ');
-      const query = name
-        .match(/[a-z0-9]+/g)
-        ?.map((token) => `"${token}"*`)
-        .join(' OR ');
-      if (!query) continue;
-      for (const hit of Candidate.array().parse(search.all(owner.user, owner.tenant, query, name))) {
-        const status = check(hit);
-        if (status === 'block') continue;
-        const { secondary_muscles: _, ...candidate } = hit;
-        found.set(hit.exercise_id, { ...candidate, gate: status });
-        if (found.size === 60) return [...found.values()];
+    // A revision can add a routine even when the objective supplied no search terms.
+    function* choices() {
+      if (modifying && !terms.length) yield* catalog.iterate(owner.user, owner.tenant);
+      for (const term of terms) {
+        // SQLite FTS5 prefix search, with the same literal tokens as api/services/search.py.
+        const name = term.toLowerCase().trim().replace(/\s+/g, ' ');
+        const query = name
+          .match(/[a-z0-9]+/g)
+          ?.map((token) => `"${token}"*`)
+          .join(' OR ');
+        if (!query) continue;
+        yield* search.all(owner.user, owner.tenant, query, name);
       }
+    }
+    for (const choice of choices()) {
+      const hit = Candidate.parse(choice);
+      const status = check(hit);
+      if (status === 'block') continue;
+      const { secondary_muscles: _, ...candidate } = hit;
+      found.set(hit.exercise_id, { ...candidate, gate: status });
+      if (found.size === 60) return [...found.values()];
     }
     return [...found.values()];
   }
 
-  return (owner: Signed['Variables']) => {
+  return (owner: Signed['Variables'], modifying = false) => {
     const { user, tenant } = owner;
     const today = now().toISOString().slice(0, 10);
     const preferences = settings(user, tenant);
@@ -243,7 +255,7 @@ export function coachContext({ db, now }: Outside) {
             return { ...fields, gate: check(item) };
           }),
       })),
-      exercises: candidates(owner, objective?.demands_profile ?? null, check),
+      exercises: candidates(owner, objective?.demands_profile ?? null, check, modifying),
       objective,
       timeline,
       constraints: Limit.array().parse(limits.all(user, tenant)),
