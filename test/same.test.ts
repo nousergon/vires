@@ -24,6 +24,7 @@ const BUILT = [
   'coach: a changed plan',
   'history',
   'workout: starting and sets',
+  'workout: exercises',
   'records',
 ];
 

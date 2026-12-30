@@ -41,7 +41,9 @@ const Previous = ExercisePerformance.omit({ sets: true }).extend({ id: z.int(), 
 type Owner = Signed['Variables'];
 
 const Episode = AilmentEpisode.pick({ label: true, status: true, latest_severity: true });
-const setPath = '/workouts/:id/exercises/:exercise/sets';
+const exercisesPath = '/workouts/:id/exercises';
+const itemPath = `${exercisesPath}/:exercise`;
+const setPath = `${itemPath}/sets`;
 
 async function json(req: HonoRequest) {
   return req.json<unknown>().catch(() => {
@@ -113,11 +115,22 @@ export function workouts({ db, now }: Outside) {
     WHERE template_id IN (SELECT id FROM workout_templates WHERE ${owned} AND id = ?) ORDER BY order_index`);
   const start = db.prepare(`INSERT INTO workout_sessions (user_id, tenant_id, name, template_id, tags, started_at)
     VALUES (?, ?, ?, ?, ?, ?)`);
-  const addItem = db.prepare(`INSERT INTO session_exercises (${targets}, session_id)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, id FROM workout_sessions WHERE ${owned} AND id = ?`);
+  const addItem = row(
+    db,
+    Item,
+    `INSERT INTO session_exercises (${targets}, session_id)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, id FROM workout_sessions WHERE ${owned} AND id = ? RETURNING id, ${targets}`,
+  );
 
-  const slot = `SELECT id FROM session_exercises WHERE session_id IN (${session}) AND id = ?`;
-  const findSlot = row(db, z.object({ id: z.int() }), slot);
+  const whichItem = `session_id IN (${session}) AND id = ?`;
+  const slot = `SELECT id FROM session_exercises WHERE ${whichItem}`;
+  const findSlot = row(db, Item, `SELECT id, ${targets} FROM session_exercises WHERE ${whichItem}`);
+  const editItem = db.prepare(
+    `UPDATE session_exercises SET (${targets}) = (?, ?, ?, ?, ?, ?, ?, ?) WHERE ${whichItem}`,
+  );
+  const moveItem = db.prepare(`UPDATE session_exercises SET order_index = ? WHERE ${whichItem}`);
+  const removeItem = db.prepare(`DELETE FROM session_exercises WHERE ${whichItem}`);
+  const clearSets = db.prepare(`DELETE FROM set_entries WHERE session_exercise_id IN (${slot})`);
   const addSet = row(
     db,
     Entry,
@@ -135,12 +148,35 @@ export function workouts({ db, now }: Outside) {
   );
   const removeSet = db.prepare(`DELETE FROM set_entries WHERE ${whichSet}`);
 
-  function slotKey(owner: Owner, req: HonoRequest) {
+  function workoutKey(owner: Owner, req: HonoRequest) {
     const key = [owner.user, owner.tenant, Integer.parse(req.param('id'))] as const;
-    const id = Integer.parse(req.param('exercise'));
     if (!byId(...key)) throw new HTTPException(404, { message: 'Workout not found' });
-    if (!findSlot(...key, id)) throw new HTTPException(404, { message: 'Exercise not in this workout' });
-    return [...key, id] as const;
+    return key;
+  }
+
+  function checkedSlot(owner: Owner, req: HonoRequest) {
+    const id = Integer.parse(req.param('exercise'));
+    const key = [...workoutKey(owner, req), id] as const;
+    const item = findSlot(...key);
+    if (!item) throw new HTTPException(404, { message: 'Exercise not in this workout' });
+    return { key, item };
+  }
+
+  function checkExercise(owner: Owner, id: number) {
+    if (!exercise(owner.user, owner.tenant, id)) throw new HTTPException(400, { message: `Unknown exercise_id ${id}` });
+  }
+
+  function values(item: shapes.SessionExerciseIn, order: number) {
+    return [
+      item.exercise_id,
+      order,
+      item.target_sets ?? null,
+      item.target_reps ?? null,
+      item.target_weight ?? null,
+      item.target_duration_seconds ?? null,
+      item.rest_seconds ?? null,
+      item.notes ?? null,
+    ];
   }
 
   function sets({ user, tenant }: Owner, id: number) {
@@ -167,23 +203,29 @@ export function workouts({ db, now }: Outside) {
     };
   }
 
+  function itemDetail(
+    owner: Owner,
+    id: number,
+    { exercise_id, ...item }: z.infer<typeof Item>,
+  ): shapes.SessionExercise {
+    const brief = exercise(owner.user, owner.tenant, exercise_id);
+    if (!brief) throw new HTTPException(404, { message: 'Exercise not found' });
+    const last = previous(owner.user, owner.tenant, exercise_id, id);
+    return {
+      ...item,
+      exercise: ExerciseBrief.parse(brief),
+      sets: sets(owner, item.id),
+      previous_performance: last ? ExercisePerformance.parse({ ...last, sets: sets(owner, last.id) }) : null,
+    };
+  }
+
   function detail(owner: Owner, id: number): shapes.WorkoutSession {
     const key = [owner.user, owner.tenant, id];
     const fields = byId(...key);
     if (!fields) throw new HTTPException(404, { message: 'Workout not found' });
     const exercises = Item.array()
       .parse(items.all(...key))
-      .map(({ exercise_id, ...item }) => {
-        const brief = exercise(owner.user, owner.tenant, exercise_id);
-        if (!brief) throw new HTTPException(404, { message: 'Exercise not found' });
-        const last = previous(owner.user, owner.tenant, exercise_id, id);
-        return {
-          ...item,
-          exercise: ExerciseBrief.parse(brief),
-          sets: sets(owner, item.id),
-          previous_performance: last ? ExercisePerformance.parse({ ...last, sets: sets(owner, last.id) }) : null,
-        };
-      });
+      .map((item) => itemDetail(owner, id, item));
     return { ...fields, exercises, activity: activity(...key) ?? null };
   }
 
@@ -217,47 +259,38 @@ export function workouts({ db, now }: Outside) {
         const warning = `⚠ Ailment check-in: ${warnings} — consider lighter load or a swap for this exercise.`;
         notes = notes ? `${warning}\n${notes}` : warning;
       }
-      addItem.run(
-        item.exercise_id,
-        item.order_index,
-        item.target_sets,
-        item.target_reps,
-        target_weight,
-        item.target_duration_seconds,
-        item.rest_seconds,
-        notes,
-        user,
-        tenant,
-        id,
-      );
+      addItem(...values({ ...item, target_weight, notes }, item.order_index), user, tenant, id);
     }
 
     const workout = detail(owner, id);
-    for (const item of workout.exercises) {
-      const history = item.previous_performance?.sets ?? [];
-      const timed = item.exercise.is_timed;
-      for (let i = 0; i < (item.target_sets ?? 0); i++) {
-        const last = history[i] ?? history.at(-1);
-        const entry = addSet(
-          i + 1,
-          timed ? null : last?.reps || item.target_reps,
-          last?.weight ?? item.target_weight,
-          null,
-          timed ? item.target_duration_seconds : null,
-          0,
-          null,
-          null,
-          time,
-          user,
-          tenant,
-          id,
-          item.id,
-        );
-        if (!entry) throw new HTTPException(404, { message: 'Exercise not in this workout' });
-        item.sets.push(entry);
-      }
-    }
+    for (const item of workout.exercises) seedSets(owner, id, item, time);
     return workout;
+  }
+
+  function seedSets({ user, tenant }: Owner, id: number, item: shapes.SessionExercise, time = timestamp(now())) {
+    const history = item.previous_performance?.sets ?? [];
+    const timed = item.exercise.is_timed;
+    for (let i = 0; i < (item.target_sets ?? 0); i++) {
+      const last = history[i] ?? history.at(-1);
+      const entry = addSet(
+        i + 1,
+        timed ? null : last?.reps || item.target_reps,
+        last?.weight ?? item.target_weight,
+        null,
+        timed ? item.target_duration_seconds : null,
+        0,
+        null,
+        null,
+        time,
+        user,
+        tenant,
+        id,
+        item.id,
+      );
+      if (!entry) throw new HTTPException(404, { message: 'Exercise not in this workout' });
+      item.sets.push(entry);
+    }
+    return item;
   }
 
   return new Hono<Signed>()
@@ -268,10 +301,64 @@ export function workouts({ db, now }: Outside) {
         201,
       );
     })
+    .post(exercisesPath, async (c) => {
+      const body = shapes.SessionExerciseIn.parse(await json(c.req));
+      const saved = transaction(db, () => {
+        const key = workoutKey(c.var, c.req);
+        checkExercise(c.var, body.exercise_id);
+        const last = Item.array()
+          .parse(items.all(...key))
+          .at(-1);
+        const item = addItem(...values(body, (last?.order_index ?? -1) + 1), ...key);
+        if (!item) throw new HTTPException(404, { message: 'Workout not found' });
+        return seedSets(c.var, key[2], itemDetail(c.var, key[2], item));
+      });
+      return c.json(saved, 201);
+    })
+    .patch(`${exercisesPath}/reorder`, async (c) => {
+      const { exercise_ids } = shapes.SessionExerciseReorder.parse(await json(c.req));
+      const saved = transaction(db, () => {
+        const key = workoutKey(c.var, c.req);
+        const current = Item.array().parse(items.all(...key));
+        const ids = new Set(exercise_ids);
+        if (ids.size !== current.length || current.some((item) => !ids.has(item.id)))
+          throw new HTTPException(400, { message: "exercise_ids must match the session's current exercises exactly" });
+        for (const [index, id] of exercise_ids.entries()) moveItem.run(index, ...key, id);
+        return detail(c.var, key[2]).exercises;
+      });
+      return c.json(saved);
+    })
+    .patch(itemPath, async (c) => {
+      const body = shapes.SessionExerciseUpdate.parse(await json(c.req));
+      const saved = transaction(db, () => {
+        const { key, item } = checkedSlot(c.var, c.req);
+        const updated = Item.parse({ ...item, ...body });
+        editItem.run(...values(updated, updated.order_index), ...key);
+        return itemDetail(c.var, key[2], updated);
+      });
+      return c.json(saved);
+    })
+    .post(`${itemPath}/replace`, async (c) => {
+      const { exercise_id } = shapes.SessionExerciseReplace.parse(await json(c.req));
+      const saved = transaction(db, () => {
+        const { key, item } = checkedSlot(c.var, c.req);
+        if (item.exercise_id === exercise_id) return itemDetail(c.var, key[2], item);
+        checkExercise(c.var, exercise_id);
+        const updated = { ...item, exercise_id, target_weight: null, target_duration_seconds: null, notes: null };
+        editItem.run(...values(updated, updated.order_index), ...key);
+        clearSets.run(...key);
+        return seedSets(c.var, key[2], itemDetail(c.var, key[2], updated));
+      });
+      return c.json(saved);
+    })
+    .delete(itemPath, (c) => {
+      transaction(db, () => removeItem.run(...checkedSlot(c.var, c.req).key));
+      return c.body(null, 204);
+    })
     .post(setPath, async (c) => {
       const body = shapes.SetIn.parse(await json(c.req));
       const saved = transaction(db, () => {
-        const key = slotKey(c.var, c.req);
+        const { key } = checkedSlot(c.var, c.req);
         const current = sets(c.var, key[3]);
         const existing = current.find((set) => body.client_uuid != null && set.client_uuid === body.client_uuid);
         if (existing) return existing;
@@ -298,7 +385,7 @@ export function workouts({ db, now }: Outside) {
       const body = shapes.SetUpdate.parse(await json(c.req));
       const id = Integer.parse(c.req.param('set'));
       const saved = transaction(db, () => {
-        const key = slotKey(c.var, c.req);
+        const { key } = checkedSlot(c.var, c.req);
         const current = sets(c.var, key[3]).find((set) => set.id === id);
         if (!current) throw new HTTPException(404, { message: 'Set not found' });
         const set = shapes.SetEntry.parse({ ...current, ...body });
@@ -321,7 +408,7 @@ export function workouts({ db, now }: Outside) {
     .delete(`${setPath}/:set`, (c) => {
       const id = Integer.parse(c.req.param('set'));
       transaction(db, () => {
-        if (!removeSet.run(...slotKey(c.var, c.req), id).changes)
+        if (!removeSet.run(...checkedSlot(c.var, c.req).key, id).changes)
           throw new HTTPException(404, { message: 'Set not found' });
       });
       return c.body(null, 204);
