@@ -2,14 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import type { GenerateRequest } from '../../shared/coach.ts';
+import { type GenerateRequest, type WorkoutRequest, WorkoutSpec } from '../../shared/coach.ts';
 import { Plan } from '../../shared/plan.ts';
 import type { coachContext } from './context.ts';
 
 type Context = ReturnType<ReturnType<typeof coachContext>>;
 type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 const schemaForModel = z.toJSONSchema(Plan.options[0]);
-export type AskModel = (messages: Message[], schema: typeof schemaForModel) => Promise<unknown>;
+const workoutSchema = z.toJSONSchema(WorkoutSpec);
+export type AskModel = (messages: Message[], schema: typeof schemaForModel | typeof workoutSchema) => Promise<unknown>;
 
 export function unavailable() {
   return new HTTPException(503, { message: 'The coach is not available' });
@@ -86,6 +87,7 @@ function contextBlock(context: Context, date: Date) {
   };
   return {
     today,
+    planned_workouts: context.planned_workouts,
     today_weekday: (date.getUTCDay() + 6) % 7,
     weight_unit: context.weight_unit,
     preferred_weekdays: preferred_weekdays.length ? preferred_weekdays : undefined,
@@ -98,15 +100,34 @@ function contextBlock(context: Context, date: Date) {
   };
 }
 
-function problem(plan: Plan, context: Context, allowed: Set<number>) {
+const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+
+function problem(plan: Plan | WorkoutSpec, context: Context, allowed: Map<number, boolean>) {
+  function checkExercises(items: Plan['new_routines'][number]['exercises']) {
+    for (const { exercise_id, reps, duration_seconds } of items) {
+      const timed = allowed.get(exercise_id);
+      if (timed === undefined)
+        return 'exercises' in plan
+          ? 'Unknown or blocked exercise_id'
+          : `Unknown or blocked exercise_id: ${exercise_id}`;
+      if ('exercises' in plan) {
+        if (timed && (duration_seconds == null || reps != null))
+          return 'Give only duration_seconds for timed exercises';
+        if (!timed && (reps == null || duration_seconds != null)) return 'Give only reps for untimed exercises';
+      }
+    }
+  }
+  if ('exercises' in plan) {
+    if ([...sentences.segment(plan.reason)].length > 2) return WorkoutSpec.shape.reason.description;
+    return checkExercises(plan.exercises);
+  }
   const templates = new Map(context.routines.map((r) => [r.template_id, r.exercises]));
   const authored = new Map<string, Plan['new_routines'][number]['exercises']>();
   for (const routine of plan.new_routines) {
     if (authored.has(routine.key)) return 'Duplicate routine key';
     if (!routine.exercises.length) return 'New routine has no exercises';
-    for (const { exercise_id } of routine.exercises) {
-      if (!allowed.has(exercise_id)) return `Unknown or blocked exercise_id: ${exercise_id}`;
-    }
+    const issue = checkExercises(routine.exercises);
+    if (issue) return issue;
     authored.set(routine.key, routine.exercises);
   }
   if (!plan.phases.some((p) => p.schedule.length)) return 'Schedule is empty';
@@ -137,37 +158,45 @@ export async function ask(
   path: string | undefined,
   context: Context,
   today: Date,
-  request: GenerateRequest,
+  request: GenerateRequest | WorkoutRequest,
 ) {
   // Authored routines may also reuse a timed exercise found only in an existing routine.
   const exercises = [...context.exercises, ...context.routines.flatMap((r) => r.exercises)];
-  const allowed = new Set(exercises.filter((e) => e.gate !== 'block').map((e) => e.exercise_id));
+  const allowed = new Map(exercises.filter((e) => e.gate !== 'block').map((e) => [e.exercise_id, e.is_timed]));
+  const single = 'date' in request;
+  const form = single ? WorkoutSpec.transform((spec) => ({ ...spec, date: request.date })) : Plan;
+  const kind = single ? 'workout' : 'plan';
+  let system = await instructions(path);
+  if (single)
+    system += `\n\nFor this request replace the program format and scheduling rules with the supplied single workout schema for ${request.date}. Respect all safety rules and nearby planned workouts. Give reps or, for timed exercises, duration_seconds. Never give a weight, only an optional weight_factor relative to the last working weight.`;
   let content = `CONTEXT:\n${JSON.stringify(contextBlock(context, today))}\n\nREQUEST:\n${request.message}`;
-  if (request.prior_spec)
+  if (!single && request.prior_spec)
     content += `\n\nREFINEMENT: Apply the request to this plan and return the full updated plan:\n${JSON.stringify(request.prior_spec)}`;
   let messages: Message[] = [
-    { role: 'system', content: await instructions(path) },
+    { role: 'system', content: system },
     { role: 'user', content },
   ];
   for (let attempt = 0; attempt < 2; attempt++) {
     let answer: unknown;
     try {
-      answer = await askModel(messages, schemaForModel);
+      answer = await askModel(messages, single ? workoutSchema : schemaForModel);
     } catch {
       break;
     }
-    const result = Plan.safeParse(answer);
+    const result = form.safeParse(answer);
     // The union alone reports just "Invalid input". Show the fields missing from the requested form.
     const issue = result.success
       ? problem(result.data, context, allowed)
-      : z.prettifyError(Plan.options[0].safeParse(answer).error ?? result.error);
+      : single && result.error.issues.some((issue) => issue.code === 'unrecognized_keys')
+        ? 'Use only the supplied fields. For weight use only weight_factor.'
+        : z.prettifyError(single ? result.error : (Plan.options[0].safeParse(answer).error ?? result.error));
     if (result.success && !issue) return { spec: result.data, exercises };
     if (!attempt)
       messages = [
         ...messages,
-        { role: 'assistant', content: JSON.stringify(answer) ?? 'null' },
-        { role: 'user', content: `Correct the plan: ${issue}` },
+        { role: 'assistant', content: single ? 'Invalid workout' : (JSON.stringify(answer) ?? 'null') },
+        { role: 'user', content: `Correct the ${kind}: ${issue}` },
       ];
   }
-  throw new HTTPException(502, { message: 'Coach could not build a plan' });
+  throw new HTTPException(502, { message: `Coach could not build a ${kind}` });
 }

@@ -1,13 +1,19 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import { PlanChangeEvent, PlannedExercise, PlannedWorkout, ProgramSummary } from '../../shared/calendar.ts';
+import {
+  PlanChangeEvent,
+  PlannedExercise,
+  PlannedWorkout,
+  PlannedWorkoutCreate,
+  ProgramSummary,
+} from '../../shared/calendar.ts';
 import { ExerciseBrief } from '../../shared/exercise.ts';
 import { Program } from '../../shared/program.ts';
-import { Integer } from '../../shared/routine.ts';
+import { Integer, type TemplateExerciseInput } from '../../shared/routine.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
-import { column, type Database, row, transaction } from '../db.ts';
+import { column, type Database, row, timestamp, transaction } from '../db.ts';
 
 const Header = PlannedWorkout.omit({ exercises: true });
 const Item = PlannedExercise.omit({ exercise: true }).extend({ exercise_id: z.int() });
@@ -77,9 +83,76 @@ export function programDetail(db: Database) {
   };
 }
 
-export function plan({ db }: Outside) {
+export function addPlannedExercises(db: Database) {
+  const target = db.prepare(`INSERT INTO planned_exercises (exercise_id, order_index, target_sets, target_reps,
+    target_weight, target_duration_seconds, rest_seconds, notes, planned_workout_id)
+    SELECT e.id, ?, ?, ?, ?, ?, ?, ?, w.id FROM planned_workouts w JOIN exercises e ON e.id = ?
+    WHERE w.user_id = ? AND w.tenant_id = ? AND w.id = ?
+      AND (e.created_by_user_id IS NULL OR e.created_by_user_id = w.user_id)
+      AND (e.tenant_id IS NULL OR e.tenant_id = w.tenant_id)`);
+  return ({ user, tenant }: Signed['Variables'], id: number | bigint, items: TemplateExerciseInput[]) => {
+    for (const [index, e] of items.entries()) {
+      const result = target.run(
+        index,
+        e.target_sets ?? null,
+        e.target_reps ?? null,
+        e.target_weight ?? null,
+        e.target_duration_seconds ?? null,
+        e.rest_seconds ?? null,
+        e.notes ?? null,
+        e.exercise_id,
+        user,
+        tenant,
+        id,
+      );
+      if (!result.changes) throw new HTTPException(400, { message: 'Unknown exercise_id' });
+    }
+  };
+}
+
+export function plan({ db, now }: Outside) {
   const workout = plannedWorkout(db);
-  return new Hono<Signed>().get('/plan/planned/:id', (c) => c.json(workout(c.var, Integer.parse(c.req.param('id')))));
+  const template = row(db, Header.pick({ name: true }), `SELECT name FROM workout_templates WHERE ${owned}`);
+  const items = db.prepare(`SELECT id, exercise_id, order_index, target_sets, target_reps, target_weight,
+    target_duration_seconds, rest_seconds, notes FROM template_exercises
+    WHERE template_id IN (SELECT id FROM workout_templates WHERE ${owned}) ORDER BY order_index`);
+  const insert = db.prepare(`INSERT INTO planned_workouts (user_id, tenant_id, template_id, scheduled_date, name,
+    notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'user', ?)`);
+  const addExercises = addPlannedExercises(db);
+  return new Hono<Signed>()
+    .post('/plan/planned', async (c) => {
+      const { user, tenant } = c.var;
+      const body = PlannedWorkoutCreate.parse(
+        await c.req.json().catch(() => {
+          throw new HTTPException(422, { message: 'Invalid JSON' });
+        }),
+      );
+      const saved = transaction(db, () => {
+        const { template_id, scheduled_date, notes } = body;
+        let { name, exercises } = body;
+        if (template_id != null) {
+          const routine = template(user, tenant, template_id);
+          if (!routine) throw new HTTPException(404, { message: 'Template not found' });
+          name ||= routine.name;
+          exercises ??= Item.array().parse(items.all(user, tenant, template_id));
+        }
+        const id = Number(
+          insert.run(
+            user,
+            tenant,
+            template_id ?? null,
+            scheduled_date,
+            name || 'Workout',
+            notes ?? null,
+            timestamp(now()),
+          ).lastInsertRowid,
+        );
+        addExercises(c.var, id, exercises ?? []);
+        return workout(c.var, id);
+      });
+      return c.json(saved, 201);
+    })
+    .get('/plan/planned/:id', (c) => c.json(workout(c.var, Integer.parse(c.req.param('id')))));
 }
 
 export function programs({ db }: Outside) {
