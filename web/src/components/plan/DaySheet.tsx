@@ -4,6 +4,7 @@ import { api, type CalendarEntry, type PendingAilmentCheckIn } from '../../lib/a
 import { isoDate } from '../../lib/calendar'
 import { EmptyState, Sheet } from '../ui'
 import { AilmentCheckInForm } from '../AilmentsPanel'
+import { CoachWorkoutSheet } from './CoachWorkoutSheet'
 import { PlannedCard } from './PlannedCard'
 
 // --------------------------------------------------------------------------- //
@@ -34,11 +35,15 @@ export function DaySheet({
 }) {
   const qc = useQueryClient()
   const { data: templates = [] } = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates })
+  const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [checkInGate, setCheckInGate] = useState<{
     pending: PendingAilmentCheckIn[]
     plannedId: number
   } | null>(null)
+  const day = date && isoDate(date)
+  const today = isoDate(new Date())
+  const canAsk = day && day >= today
   const title = date
     ? date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
     : ''
@@ -124,7 +129,7 @@ export function DaySheet({
 
   return (
     <>
-      <Sheet open={!!date} onClose={onClose} title={title}>
+      <Sheet open={!!date && !asking} onClose={onClose} title={title}>
       <div className="space-y-4">
         {entries.length === 0 && (
           <EmptyState title="Nothing scheduled" hint="Schedule a routine below or ask the Coach." />
@@ -245,12 +250,21 @@ export function DaySheet({
           </button>
         ))}
 
-        {templates.length > 0 && (
+        {(templates.length > 0 || canAsk) && (
           <div className="border-t border-slate-800 pt-3">
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
               Schedule a routine here
             </p>
             <div className="flex flex-wrap gap-2">
+              {canAsk && (
+                <button
+                  onClick={() => setAsking(true)}
+                  disabled={busy}
+                  className="rounded-lg border border-amber-700 px-3 py-1.5 text-sm text-amber-300 disabled:opacity-40"
+                >
+                  Ask the coach
+                </button>
+              )}
               {templates.map((t) => (
                 <button
                   key={t.id}
@@ -266,6 +280,14 @@ export function DaySheet({
         )}
       </div>
     </Sheet>
+      {asking && day && (
+        <CoachWorkoutSheet
+          date={day}
+          onClose={() => setAsking(false)}
+          onChanged={onChanged}
+          onStart={start}
+        />
+      )}
       <Sheet
         open={checkInGate != null}
         onClose={() => setCheckInGate(null)}

@@ -19,7 +19,7 @@ const MODIFY_PLACEHOLDER =
 // coach reads the objective + constraints server-side, so no detail is required.
 const OBJECTIVE_DEFAULT_PROMPT = 'Build my training plan for this objective.'
 
-function friendlyError(message: string): string {
+export function friendlyError(message: string): string {
   const detail = message.replace(/^\d+:\s*/, '') // strip the "NNN: " status prefix from req()
   // A 503 means the coach can't reach its model right now (router or model
   // config), not a missing key — keep the server's reason so it can be acted on.
@@ -27,7 +27,7 @@ function friendlyError(message: string): string {
   return detail
 }
 
-function exerciseLine(
+export function exerciseLine(
   e: PlannedWorkoutPreview['exercises'][number],
   unit: string,
 ): string {
@@ -303,7 +303,7 @@ export default function CoachSheet({
   )
 }
 
-function ErrBanner({ error }: { error: string }) {
+export function ErrBanner({ error }: { error: string }) {
   return (
     <p className="rounded-lg border border-red-800/50 bg-red-900/20 px-3 py-2 text-sm text-red-300">
       {error}
