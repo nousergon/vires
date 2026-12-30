@@ -11,7 +11,8 @@ import {
   makeSet,
   makeTemplateSummary,
 } from '../test/utils'
-import WorkoutPage, { ACTIVE_KEY, reorderedIds } from './WorkoutPage'
+import WorkoutPage, { ACTIVE_KEY } from './WorkoutPage'
+import { reorderedIds } from '../components/workout/ActiveWorkout'
 import { api } from '../lib/api'
 
 beforeEach(() => {
