@@ -1,9 +1,8 @@
-import { useEffect } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { useRegisterSW } from 'virtual:pwa-register/react'
-import { installOnlineReplay } from './lib/setSync'
 import RequireAuth from './components/RequireAuth'
 import UpdateBanner from './components/UpdateBanner'
+import WaitingSets from './components/WaitingSets'
 import WorkoutPage from './pages/WorkoutPage'
 import TemplatesPage from './pages/TemplatesPage'
 import PlanPage from './pages/PlanPage'
@@ -25,6 +24,7 @@ function AuthedApp() {
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col">
       <main className="flex-1 overflow-y-auto px-4 pb-24 pt-4 safe-top">
+        <WaitingSets />
         <Routes>
           <Route path="/" element={<Navigate to="/train" replace />} />
           <Route path="/train" element={<WorkoutPage />} />
@@ -65,13 +65,6 @@ export default function App() {
   // registers on load; the reload itself is silent (no prompt), matching
   // the "auto" in autoUpdate.
   useRegisterSW({ immediate: true })
-
-  // Fallback replay for browsers without the Background Sync API: drain the
-  // offline set-log queue whenever the tab regains connectivity.
-  // Idempotent — safe to call on every mount.
-  useEffect(() => {
-    installOnlineReplay()
-  }, [])
 
   return (
     <>

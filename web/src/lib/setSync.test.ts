@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { logSetOfflineFirst, drainQueue } from './setSync'
-import { listPending, count, type PendingSet, type QueueBackend } from './setQueue'
+import { listPending, type PendingSet, type QueueBackend } from './setQueue'
 import { api } from './api'
 
 function memBackend(): QueueBackend {
@@ -13,9 +13,6 @@ function memBackend(): QueueBackend {
     delete: async (k) => {
       map.delete(k)
     },
-    clear: async () => {
-      map.clear()
-    },
   }
 }
 
@@ -24,10 +21,10 @@ function setOnline(v: boolean) {
 }
 
 let backend: QueueBackend
+const count = async (from: QueueBackend) => (await listPending(from)).length
 beforeEach(() => {
   backend = memBackend()
   setOnline(true)
-  // Background Sync + SW absent in jsdom → registerSync() short-circuits false.
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -78,6 +75,21 @@ describe('logSetOfflineFirst', () => {
     expect(pending[0].body.client_uuid).toBe(pending[0].clientUuid)
   })
 
+  it('an ended session leaves the page before the set is stored', async () => {
+    vi.spyOn(api, 'logSet').mockImplementation(async () => {
+      expect(await count(backend)).toBe(1)
+      throw new Error('401: Not authenticated')
+    })
+    expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(true)
+    expect(await count(backend)).toBe(1)
+  })
+
+  it('says "waiting" for a set that is nowhere', async () => {
+    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('503: Down'))
+    const full = { ...backend, put: () => Promise.reject(new Error('no space')) }
+    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, full)).rejects.toThrow("can't store it")
+  })
+
   it('enqueues when the online POST fails (network blip / server down)', async () => {
     vi.spyOn(api, 'logSet').mockRejectedValue(new Error('500'))
     const r = await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
@@ -86,66 +98,37 @@ describe('logSetOfflineFirst', () => {
   })
 })
 
-describe('drainQueue', () => {
-  it('replays queued writes, removing each on server ack', async () => {
+describe('sending the sets that wait', () => {
+  async function waitingSet() {
     setOnline(false)
     await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    await logSetOfflineFirst(1, 2, { reps: 8 }, backend)
-    expect(await count(backend)).toBe(2)
+    setOnline(true)
+  }
 
-    const logSet = vi.spyOn(api, 'logSet').mockResolvedValue({ id: 1 } as never)
-    const res = await drainQueue(Date.now(), backend)
-    expect(res.synced).toBe(2)
-    expect(res.remaining).toBe(0)
-    expect(logSet).toHaveBeenCalledTimes(2)
-    expect(await count(backend)).toBe(0)
+  it('an answer that is no yes deletes a set, or it is dropped after some attempts', async () => {
+    await waitingSet()
+    const logSet = vi.spyOn(api, 'logSet')
+    for (const message of ['Failed to fetch', '401: Not authenticated', '404: Workout not found', '503: Down'])
+      for (let i = 0; i < 5; i++) {
+        logSet.mockRejectedValueOnce(new Error(message))
+        expect(await drainQueue(backend), message).toEqual({ sent: 0, waiting: 1 })
+      }
+    expect(await count(backend)).toBe(1)
   })
 
-  it('replaying an already-landed write is safe (server dedup) — still removed', async () => {
+  it('tries without a connection, and is then sent to the sign-in page when it is back', async () => {
+    await waitingSet()
     setOnline(false)
-    await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    // Server returns 2xx (its idempotent-dedup response) → treated as ack.
-    vi.spyOn(api, 'logSet').mockResolvedValue({ id: 42 } as never)
-    const res = await drainQueue(Date.now(), backend)
-    expect(res.synced).toBe(1)
-    expect(await count(backend)).toBe(0)
-  })
-
-  it('keeps a failed write and backs it off (not dropped early)', async () => {
-    setOnline(false)
-    await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('503'))
-    const res = await drainQueue(1_000_000, backend)
-    expect(res.failed).toBe(1)
-    expect(res.remaining).toBe(1)
-    const [e] = await listPending(backend)
-    expect(e.attempts).toBe(1)
-    expect(e.nextAttemptAt).toBe(1_000_000 + 1000)
-  })
-
-  it('skips an entry still within its backoff window', async () => {
-    setOnline(false)
-    await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    const logSet = vi.spyOn(api, 'logSet').mockRejectedValue(new Error('503'))
-    // First pass fails at t=1000000, sets nextAttemptAt=1000000+1000.
-    await drainQueue(1_000_000, backend)
-    logSet.mockClear()
-    // A pass before the backoff elapses must not re-POST.
-    const res = await drainQueue(1_000_500, backend)
+    const logSet = vi.spyOn(api, 'logSet')
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1 })
     expect(logSet).not.toHaveBeenCalled()
-    expect(res.synced).toBe(0)
-    expect(res.remaining).toBe(1)
   })
 
-  it('drops a write after MAX_ATTEMPTS so a poison entry cannot wedge the queue', async () => {
-    setOnline(false)
-    await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
-    vi.spyOn(api, 'logSet').mockRejectedValue(new Error('400'))
-    // Force the entry to the edge of the attempt cap.
-    const [e] = await listPending(backend)
-    await backend.put({ ...e, attempts: 11, nextAttemptAt: 0 }) // MAX_ATTEMPTS = 12
-    const res = await drainQueue(2_000_000, backend)
-    expect(res.dropped).toBe(1)
-    expect(await count(backend)).toBe(0)
+  it('one set that fails holds up the others', async () => {
+    await waitingSet()
+    await waitingSet()
+    vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down')).mockResolvedValue({ id: 1 } as never)
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1 })
+    expect(await count(backend)).toBe(1)
   })
 })
