@@ -13,13 +13,16 @@ const Environment = z.object({
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
   VIRES_COACH_PROMPT_PATH: z.string().optional(),
-  VIRES_ROUTER_URL: z
-    .url({ protocol: /^https?$/ })
-    .refine((value) => {
-      const url = URL.parse(value);
-      return url && !url.username && !url.password && !value.includes('?') && !value.includes('#');
-    })
-    .optional(),
+  VIRES_ROUTER_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => {
+        const url = URL.parse(value);
+        return url && !url.username && !url.password && !value.includes('?') && !value.includes('#');
+      })
+      .optional(),
+  ),
   VIRES_ROUTER_GROUP: z.string().trim().optional(),
   VIRES_ROUTER_KEY_FILE: z.string().optional(),
   VIRES_PORT: z.coerce.number().int().min(1).max(65535).default(8000),

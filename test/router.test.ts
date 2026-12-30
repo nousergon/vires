@@ -24,8 +24,10 @@ const env = { VIRES_DEV_AUTH_BYPASS: 'true', ...settings };
 const generatePath = '/app/api/coach/generate';
 const post = { method: 'POST', body: JSON.stringify({ message: 'Private request' }) };
 
-test('partial settings disable only the coach', () => {
-  for (const name of Object.keys(settings)) assert.equal(readConfig({ ...env, [name]: undefined }).router, undefined);
+test('missing or blank router settings disable only the coach', () => {
+  for (const name of Object.keys(settings)) {
+    for (const unset of [undefined, '']) assert.equal(readConfig({ ...env, [name]: unset }).router, undefined);
+  }
 });
 
 test('a query or fragment cannot hide the completions path from the router', () => {
@@ -51,6 +53,7 @@ async function coach(t: TestContext, reply: RequestListener) {
   await once(server, 'listening');
   t.after(() => {
     server.close();
+    server.closeAllConnections();
   });
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
@@ -92,7 +95,7 @@ for (const [status, attempts] of [
   });
 }
 
-test('a lost connection repeats the same authenticated plan request once', async (t) => {
+test('a lost connection repeats the same authenticated plan request once', { timeout: 5_000 }, async (t) => {
   const bodies: string[] = [];
   const generate = await coach(t, async (req, res) => {
     assert.equal(req.method, 'POST');
@@ -102,7 +105,8 @@ test('a lost connection repeats the same authenticated plan request once', async
     let body = '';
     for await (const chunk of req) body += chunk;
     bodies.push(body);
-    if (bodies.length === 1) return req.destroy();
+    // The request stream has ended; destroy the socket to drop the connection before replying.
+    if (bodies.length === 1) return req.socket.destroy();
     res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(plan) } }] }));
   });
   assert.equal((await generate()).status, 200);
@@ -120,7 +124,7 @@ test('even a usable plan marked as cut off gets one correction and then a 502', 
   let calls = 0;
   const generate = await coach(t, (_req, res) => {
     calls++;
-    const message = calls === 1 ? { content: JSON.stringify(plan) } : undefined;
+    const message = calls === 1 ? { content: JSON.stringify(plan) } : {};
     res.end(JSON.stringify({ choices: [{ finish_reason: 'length', message }] }));
   });
   assert.equal((await generate()).status, 502);

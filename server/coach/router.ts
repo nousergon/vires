@@ -5,10 +5,9 @@ import { log } from '../log.ts';
 import { type AskModel, unavailable } from './ask.ts';
 
 const Completion = z.object({
-  choices: z.array(
-    z.object({ finish_reason: z.string(), message: z.object({ content: z.string().nullable() }).optional() }),
-  ),
+  choices: z.array(z.object({ finish_reason: z.string(), message: z.unknown() })),
 });
+const Message = z.object({ content: z.string().nullable() });
 
 function failed(status: number | string): never {
   log('router failed', { status });
@@ -55,10 +54,11 @@ export function router({ url, group, keyFile }: NonNullable<Config['router']>): 
       }
       const choice = Completion.safeParse(data).data?.choices[0];
       if (!choice) failed(status);
-      const content = choice.message?.content;
       // Let ask request a correction without sending a partial plan back.
       if (choice.finish_reason !== 'stop') return null;
-      if (content === undefined) failed(status);
+      const message = Message.safeParse(choice.message).data;
+      if (!message) failed(status);
+      const { content } = message;
       if (!content) return null;
       try {
         const answer: unknown = JSON.parse(content);
