@@ -16,7 +16,8 @@ import type {
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
-  ActivityTemplate, LoadIntensity, LoadRegions, Recurrence, SessionExercise, SetEntry, WorkoutSession, WorkoutSummary,
+  ActivityTemplate, ExerciseRecords, LoadIntensity, LoadRegions, RecordWindow, Recurrence,
+  SessionExercise, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
@@ -68,8 +69,8 @@ export type {
 const exerciseList = Exercise.array()
 
 export type {
-  ActivityDetail, ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
-  SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
+  ActivityDetail, ActivityTemplate, ExerciseRecords, LoadIntensity, LoadRegions, RecordMetric, RecordWindow,
+  Recurrence, SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 
 export type Terrain = 'treadmill' | 'road' | 'trail' | 'offtrail' | 'snow'
@@ -162,26 +163,6 @@ export type {
 } from '../../../shared/routine'
 export type { AilmentCheckIn, AilmentEpisode, AilmentInput, Constraint, ConstraintInput, PendingAilmentCheckIn } from '../../../shared/limits'
 export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
-
-// ---- personal records ----------------------------------------------------- //
-export type RecordWindow = 'all' | 'year' | 'quarter' | 'month'
-
-export interface RecordMetric {
-  value: number
-  weight: number | null
-  reps: number | null
-  date: string
-}
-
-export interface ExerciseRecords {
-  exercise: ExerciseBrief
-  is_timed: boolean
-  est_1rm: RecordMetric | null
-  heaviest: RecordMetric | null
-  best_set_volume: RecordMetric | null
-  most_reps: RecordMetric | null
-  longest_hold: RecordMetric | null
-}
 
 // ---- plan / calendar / coach ---------------------------------------------- //
 export interface PlannedExercise {

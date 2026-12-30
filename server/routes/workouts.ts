@@ -6,6 +6,7 @@ import { Integer } from '../../shared/routine.ts';
 import * as shapes from '../../shared/workout.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
+import { round } from '../core/round.ts';
 import { column, row, timestamp } from '../db.ts';
 
 const Limit = Integer.pipe(z.int().min(1).max(100));
@@ -36,12 +37,6 @@ const Brief = ExerciseBrief.extend({
 const Entry = shapes.SetEntry.extend({ is_warmup: column.flag, completed_at: Time.nullable() });
 const Previous = ExercisePerformance.omit({ sets: true }).extend({ id: z.int(), date: Time });
 type Owner = Signed['Variables'];
-
-// At two decimal places only .125 and .625 are exact binary ties where toFixed rounds away from even.
-function volume(value: number) {
-  const fraction = Math.abs(value % 1);
-  return fraction === 0.125 || fraction === 0.625 ? Math.trunc(value * 100) / 100 : Number(value.toFixed(2));
-}
 
 export function workouts({ db, now }: Outside) {
   const owned = 'user_id = ? AND tenant_id = ?';
@@ -111,7 +106,7 @@ export function workouts({ db, now }: Outside) {
       ...fields,
       exercise_count: exercises.length,
       set_count: count,
-      total_volume: volume(total),
+      total_volume: round(total, 2),
       activity: activity(...key) ?? null,
     };
   }
