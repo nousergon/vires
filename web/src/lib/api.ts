@@ -3,7 +3,7 @@
 
 import {
   Exercise, type CreateResult, type ExerciseBrief, type ExerciseInput,
-  type ExercisePerformance, type ExerciseSuggestion, type PerformedSet,
+  type ExercisePerformance, type ExerciseSuggestion,
 } from '../../../shared/exercise'
 import type { ActiveObjective, Objective, ObjectiveInput, ObjectiveUpdate } from '../../../shared/goal'
 import type {
@@ -15,6 +15,9 @@ import type {
   CalendarEntry, Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
+import type {
+  ActivityTemplate, LoadIntensity, LoadRegions, Recurrence, SessionExercise, SetEntry, WorkoutSession, WorkoutSummary,
+} from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
@@ -64,75 +67,14 @@ export type {
 } from '../../../shared/exercise'
 const exerciseList = Exercise.array()
 
-export interface SetEntry extends PerformedSet {
-  id: number
-  completed_at: string | null
-}
-
-export interface SessionExercise {
-  id: number
-  order_index: number
-  exercise: ExerciseBrief
-  target_sets: number | null
-  target_reps: number | null
-  target_weight: number | null
-  target_duration_seconds: number | null
-  rest_seconds: number | null
-  notes: string | null
-  sets: SetEntry[]
-  previous_performance: ExercisePerformance | null
-}
-
-export type SessionType = NonNullable<CalendarEntry['session_type']>
+export type {
+  ActivityDetail, ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
+  SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
+} from '../../../shared/workout'
 
 export type Terrain = 'treadmill' | 'road' | 'trail' | 'offtrail' | 'snow'
 
 export type RouteSource = 'manual' | 'route_search' | 'route_draw' | 'gpx' | 'health'
-
-export type LoadRegions = 'legs' | 'upper' | 'full' | 'core' | 'none'
-export type LoadIntensity = 'light' | 'moderate' | 'hard'
-// 'weekly' repeats every 7 days from the activity's own started_at date,
-// expanded server-side on read — never persisted as extra rows.
-export type Recurrence = 'none' | 'weekly'
-
-// One entry in the fixed activity-template catalog (GET /workouts/activity-templates).
-// route_capable templates (walk/run/hike) additionally get the route-capture
-// UI + an optional pack-weight section. The last five entries (race,
-// league_game, recreation_event, trip, rehab_window) are what used to
-// require a separate CalendarEvent — see ActivityForm's future/recurring
-// section, shown based purely on the chosen date, never on which template
-// is picked.
-export interface ActivityTemplate {
-  key: string
-  label: string
-  regions: LoadRegions
-  intensity: LoadIntensity
-  route_capable: boolean
-}
-
-// Canonical SI (the API stores/returns SI; the UI converts for display).
-// pack_weight_kg/bodyweight_kg/distance_m/elevation_gain_m/metabolic_cost_kj
-// are only ever set on a route_capable template logged with that data.
-export interface ActivityDetail {
-  template_key: string
-  duration_s: number | null
-  regions: LoadRegions
-  intensity: LoadIntensity
-  pack_weight_kg: number | null
-  bodyweight_kg: number | null
-  distance_m: number | null
-  elevation_gain_m: number | null
-  terrain: string
-  metabolic_cost_kj: number | null
-  source: string
-  // Former CalendarEvent axes — merged in so a future/recurring/multi-day/
-  // objective-anchored activity is the SAME row type as a logged one; there
-  // is no separate "planned" flag, only started_at/ended_at vs. now.
-  sport: string | null
-  event_end_date: string | null
-  recurrence: Recurrence
-  objective_id: number | null
-}
 
 // Quick-log / create payload — numbers in the account's DISPLAY units
 // (server converts). A future started_at with no other event fields is a
@@ -213,44 +155,6 @@ export interface TrailCandidate {
   name: string
   distance_m: number
   points: RoutePoint[]
-}
-
-export interface WorkoutSession {
-  id: number
-  session_type: SessionType
-  name: string | null
-  started_at: string
-  ended_at: string | null
-  notes: string | null
-  // Free-text labels (reusable tags + one-off custom inputs, including what
-  // was eaten/drunk/supplemented pre-workout).
-  tags: string[]
-  // End-of-workout 1–10 self-report (null until finished with a rating).
-  energy_level: number | null
-  workout_intensity: number | null
-  challenge_level: number | null
-  template_id: number | null
-  exercises: SessionExercise[]
-  activity: ActivityDetail | null
-  // Set only on a materialized occurrence of a recurring activity — the id
-  // of the recurring "template" session it was expanded from.
-  recurrence_source_id: number | null
-}
-
-export interface WorkoutSummary {
-  id: number
-  session_type: SessionType
-  name: string | null
-  started_at: string
-  ended_at: string | null
-  exercise_count: number
-  set_count: number
-  total_volume: number
-  tags: string[]
-  energy_level: number | null
-  workout_intensity: number | null
-  challenge_level: number | null
-  activity: ActivityDetail | null
 }
 
 export type {
