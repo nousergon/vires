@@ -1,8 +1,8 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
-import type { CalendarEntry, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
-import type { ProgramPreview, ProgramSpec } from '../../../shared/coach'
+import { type CalendarEntry, PlannedWorkout, type ProgramSummary } from '../../../shared/calendar'
+import { type ProgramPreview, type ProgramSpec, WorkoutPreview, type WorkoutRequest } from '../../../shared/coach'
 import {
   Exercise, type CreateResult, type ExerciseInput,
   type ExercisePerformance, type ExerciseSuggestion,
@@ -173,7 +173,7 @@ export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 export type { CalendarEntry, PlannedExercise, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
 
 export type {
-  CreatedRoutinePreview, PlannedExercisePreview, PlannedWorkoutPreview, ProgramPreview, ProgramSpec,
+  CreatedRoutinePreview, PlannedExercisePreview, PlannedWorkoutPreview, ProgramPreview, ProgramSpec, WorkoutPreview,
 } from '../../../shared/coach'
 
 export interface FeedUrl {
@@ -348,12 +348,22 @@ export const api = {
   calendar: (start: string, end: string) =>
     req<CalendarEntry[]>(`/plan/calendar?start=${start}&end=${end}`),
   getPlanned: (id: number) => req<PlannedWorkout>(`/plan/planned/${id}`),
-  createPlanned: (body: {
+  createPlanned: async (body: {
     scheduled_date: string
     template_id?: number | null
     name?: string | null
     notes?: string | null
-  }) => req<PlannedWorkout>('/plan/planned', { method: 'POST', body: JSON.stringify(body) }),
+    exercises?: TemplateExerciseInput[]
+  }) => {
+    const saved = await req<PlannedWorkout>('/plan/planned', { method: 'POST', body: JSON.stringify(body) })
+    if (body.exercises) {
+      const result = PlannedWorkout.safeParse(saved)
+      if (!result.success || saved.scheduled_date !== body.scheduled_date ||
+          saved.exercises.length !== body.exercises.length)
+        throw new Error('Invalid saved workout')
+    }
+    return saved
+  },
   updatePlanned: (
     id: number,
     body: Partial<{ scheduled_date: string; name: string; notes: string; status: string }>,
@@ -371,6 +381,15 @@ export const api = {
   rotateFeedUrl: () => req<FeedUrl>('/plan/feed-url/rotate', { method: 'POST' }),
 
   // coach
+  coachWorkout: async (body: WorkoutRequest) => {
+    const result = WorkoutPreview.safeParse(await req<unknown>('/coach/workout', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }))
+    if (!result.success || result.data.scheduled_date !== body.date || !result.data.exercises.length)
+      throw new Error('Invalid workout preview')
+    return result.data
+  },
   coachGenerate: (message: string, priorSpec?: ProgramSpec) =>
     req<ProgramPreview>('/coach/generate', {
       method: 'POST',
