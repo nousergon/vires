@@ -11,6 +11,7 @@ import type { Config } from './config.ts';
 import type { Database } from './db.ts';
 import { log } from './log.ts';
 import { exercises } from './routes/exercises.ts';
+import { goals } from './routes/goals.ts';
 import { limits } from './routes/limits.ts';
 import { me } from './routes/me.ts';
 import { routines } from './routes/routines.ts';
@@ -20,7 +21,7 @@ import { settings } from './routes/settings.ts';
 export type Outside = { db: Database; now: () => Date };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
-const parts = [me, settings, limits, exercises, routines];
+const parts = [me, settings, limits, exercises, routines, goals];
 
 /** What this program is: its version, and the folder with the built screens that belong to it. */
 export type Program = { version: string; webFolder: string };

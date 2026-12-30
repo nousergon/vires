@@ -5,6 +5,7 @@ import {
   Exercise, type CreateResult, type ExerciseBrief, type ExerciseInput,
   type ExercisePerformance, type ExerciseSuggestion, type PerformedSet,
 } from '../../../shared/exercise'
+import type { ActiveObjective, Objective, ObjectiveInput, ObjectiveUpdate } from '../../../shared/goal'
 import type {
   AilmentCheckIn, AilmentEpisode, AilmentInput, AilmentUpdate, CheckInInput,
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
@@ -413,56 +414,7 @@ export interface ProgramModifyPreview {
   future_count: number
 }
 
-// ---- objectives / constraints --------------------------------------------- //
-export interface Objective {
-  id: number
-  name: string
-  kind: 'dated' | 'open_ended'
-  target_date: string | null
-  // Last day of a multi-day event (>= target_date); null = single-day event.
-  event_end_date: string | null
-  sport: string | null
-  demands_profile: Record<string, unknown> | null
-  is_primary: boolean
-  // Rank among concurrent objectives (higher = more important; tiebreak on dates).
-  priority: number
-  // Parent objective this is a training milestone of (null = standalone peak).
-  parent_objective_id: number | null
-  created_at: string
-  updated_at: string
-}
-
-export interface ProgramStrategy {
-  program_id: number
-  name: string
-  coach_summary: string | null
-}
-
-export interface ActiveObjective {
-  // The derived *focus* objective (manual pin → next dated peak → standing goal).
-  objective: Objective | null
-  // All top-level objectives the user holds: dated peaks chronological, then
-  // open-ended standing goals by priority. Sub-objectives are NOT here.
-  objectives: Objective[]
-  // The focus objective's training milestones (its sub-objectives), chronological.
-  milestones: Objective[]
-  constraints: Constraint[]
-  active_program: ProgramStrategy | null
-}
-
-export interface ObjectiveInput {
-  name: string
-  kind?: 'dated' | 'open_ended'
-  target_date?: string | null
-  // Last day of a multi-day event (>= target_date); omit for a single-day event.
-  event_end_date?: string | null
-  sport?: string | null
-  is_primary?: boolean
-  // Rank among concurrent objectives (higher = more important).
-  priority?: number
-  // Set to nest under a parent (create a sub-objective); null/omit = standalone.
-  parent_objective_id?: number | null
-}
+export type { ActiveObjective, Objective, ObjectiveInput, ProgramStrategy } from '../../../shared/goal'
 
 // ---- endpoints ------------------------------------------------------------ //
 export const api = {
@@ -701,7 +653,7 @@ export const api = {
   listObjectives: () => req<Objective[]>('/objectives'),
   createObjective: (body: ObjectiveInput) =>
     req<Objective>('/objectives', { method: 'POST', body: JSON.stringify(body) }),
-  updateObjective: (id: number, body: Partial<ObjectiveInput>) =>
+  updateObjective: (id: number, body: ObjectiveUpdate) =>
     req<Objective>(`/objectives/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteObjective: (id: number) => req<void>(`/objectives/${id}`, { method: 'DELETE' }),
   listConstraints: () => req<Constraint[]>('/constraints'),
