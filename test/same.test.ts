@@ -10,6 +10,7 @@ const BUILT = ['who is signed in'];
 
 const Row = z.record(z.string(), z.unknown());
 const Requests = z.object({
+  start: z.iso.datetime({ offset: true }),
   parts: z.array(
     z.object({
       part: z.string(),
@@ -30,7 +31,7 @@ const Requests = z.object({
   ),
 });
 
-const { parts } = Requests.parse(JSON.parse(readFileSync('test/answers/requests.json', 'utf8')));
+const { start, parts } = Requests.parse(JSON.parse(readFileSync('test/answers/requests.json', 'utf8')));
 
 for (const name of BUILT) {
   test(`the app or the Python version finds something else than before: ${name}`, async () => {
@@ -38,10 +39,12 @@ for (const name of BUILT) {
     assert.ok(part, `requests.json has no part ${name}`);
     const db = sampleDatabase();
     const before = tables(db);
-    const ask = sampleApp({ db });
+    let time = Date.parse(start);
+    const ask = sampleApp({ db, now: () => new Date(time) });
     for (const { method, path, body, user, status, answer } of part.requests) {
       const where = `${method} ${path} of ${user}`;
       const got = await ask(`/app/api${path}`, { method, user, ...(body ? { body: JSON.stringify(body) } : {}) });
+      time += 60_000;
       const text = await got.text();
       assert.equal(got.status, status, `${where}: ${text}`);
       if (status === 204) assert.equal(text, '', where);

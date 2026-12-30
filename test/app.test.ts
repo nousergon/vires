@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLocalJWKSet, errors } from 'jose';
 import { CannotStart, readConfig } from '../server/config.ts';
-import { openDatabase } from '../server/db.ts';
+import { type Database, openDatabase, transaction } from '../server/db.ts';
 import { sampleApp, sampleDatabase, token } from './sample.ts';
 
 test('a token that is old, forged or for something else opens the data', async () => {
@@ -34,17 +34,79 @@ test('a failure of the sign-in service looks like a bad token', async () => {
   for (const keys of broken) assert.equal((await sampleApp({}, keys)('/app/api/auth/me')).status, 503);
 });
 
-test('a sign-in without an account gets the data of another', async () => {
+function accounts(db: Database) {
+  return [db.prepare('SELECT * FROM users').all(), db.prepare('SELECT * FROM tenants').all()];
+}
+
+test('a first sign-in gets no account or gets a second one on the next request', async () => {
+  const db = sampleDatabase();
+  const ask = sampleApp({ db, now: () => new Date('2028-03-01T08:30:00+01:00') });
+  const first = await ask('/app/api/auth/me', { token: await token('new', { email: 'NEW@example.com' }) });
+  assert.equal(first.status, 200);
+  const profile = await first.json();
+  assert.deepEqual(profile, { email: 'new@example.com', display_name: null, is_admin: false });
+  const saved = accounts(db);
+  const created = '2028-03-01 07:30:00.000000';
+  const user = db.prepare("SELECT * FROM users WHERE identity_user_id = 'sign-in-new'").get();
+  assert.ok(typeof user?.tenant_id === 'string');
+  assert.equal(user.created_at, created);
+  const tenant = db.prepare('SELECT * FROM tenants WHERE id = ?').get(user.tenant_id);
+  assert.equal(tenant?.name, 'new@example.com');
+  assert.equal(tenant?.created_at, created);
+  const again = await ask('/app/api/auth/me', { token: await token('new', { email: 'one@example.com' }) });
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), profile);
+  assert.deepEqual(accounts(db), saved);
+});
+
+test('an email in capitals leaves the old account behind', async () => {
   const db = sampleDatabase();
   db.exec("UPDATE users SET identity_user_id = NULL WHERE id = 'two'");
-  const users = () => db.prepare('SELECT * FROM users').all();
-  const before = users();
-  // The address of nobody, of an account with another sign-in, and of one without any.
-  for (const email of ['new@example.com', 'one@example.com', 'two@example.com']) {
-    const answer = await sampleApp({ db })('/app/api/auth/me', { token: await token('new', { email }) });
-    assert.equal(answer.status, 403, email);
+  const ask = sampleApp({ db });
+  const answer = await ask('/app/api/auth/me', { token: await token('new', { email: 'TWO@example.com' }) });
+  assert.equal(answer.status, 200);
+  assert.equal(
+    db.prepare("SELECT identity_user_id FROM users WHERE id = 'two'").get()?.identity_user_id,
+    'sign-in-new',
+  );
+  assert.equal((await ask('/app/api/auth/me', { user: 'two' })).status, 409);
+});
+
+test('a different identity takes over an already linked email', async () => {
+  const db = sampleDatabase();
+  db.exec("UPDATE users SET identity_user_id = '' WHERE id = 'two'");
+  const ask = sampleApp({ db });
+  const before = accounts(db);
+  for (const email of ['one@example.com', 'two@example.com']) {
+    const answer = await ask('/app/api/auth/me', { token: await token('new', { email }) });
+    assert.equal(answer.status, 409);
+    assert.deepEqual(await answer.json(), {
+      detail: 'This email is already linked to a different identity — contact the administrator.',
+    });
+    assert.deepEqual(accounts(db), before);
   }
-  assert.deepEqual(users(), before);
+});
+
+test('an empty email opens another account with an empty email', async () => {
+  const db = sampleDatabase();
+  db.exec("UPDATE users SET identity_user_id = NULL, email = '' WHERE id = 'two'");
+  const answer = await sampleApp({ db })('/app/api/auth/me', { token: await token('new', { email: '' }) });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(await answer.json(), { email: null, display_name: null, is_admin: false });
+  assert.ok(db.prepare("SELECT id FROM tenants WHERE name = 'sign-in-new'").get());
+});
+
+test('a failed second write leaves the first one saved', () => {
+  const db = sampleDatabase();
+  assert.throws(
+    () =>
+      transaction(db, () => {
+        db.exec("UPDATE users SET display_name = 'Changed' WHERE id = 'one'");
+        db.exec("UPDATE users SET email = 'two@example.com' WHERE id = 'one'");
+      }),
+    { code: 'ERR_SQLITE_ERROR' },
+  );
+  assert.equal(db.prepare("SELECT display_name FROM users WHERE id = 'one'").get()?.display_name, 'User one');
 });
 
 test('someone reads a file that is not one of the screens', async () => {
