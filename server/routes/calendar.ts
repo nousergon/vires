@@ -7,7 +7,12 @@ import type { Signed } from '../auth.ts';
 import { timestamp } from '../db.ts';
 
 export function calendar({ db, now }: Outside) {
-  const Day = Entry.shape.date.refine((date) => !date.startsWith('0000-'), 'Invalid year');
+  const Day = Entry.shape.date
+    .refine((date) => !date.startsWith('0000-'), 'Invalid year')
+    .pipe(
+      // Date can roll an impossible day into the next month.
+      z.string().refine((date) => new Date(date).toJSON()?.slice(0, 10) === date, 'Invalid ISO date'),
+    );
   const range = z.object({ start: Day, end: Day });
   const sessions = db.prepare(
     `SELECT 'session' AS kind, substr(started_at, 1, 10) AS date, id, name, template_id, session_type, recurrence_source_id,
