@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from api.db.exercise_taxonomy import infer_movement_pattern
 from api.db.fts import fts_sync_exercise
@@ -31,6 +31,20 @@ router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 def _visible(ex: Exercise | None, ident: Identity) -> bool:
     return ex is not None and (ex.tenant_id is None or ex.tenant_id == ident.tenant_id)
+
+
+@router.get("", response_model=list[ExerciseOut])
+def list_exercises(
+    db: Session = Depends(get_db),
+    ident: Identity = Depends(current_identity),
+) -> list[ExerciseOut]:
+    exercises = db.scalars(
+        select(Exercise)
+        .options(selectinload(Exercise.aliases))
+        .where(or_(Exercise.tenant_id.is_(None), Exercise.tenant_id == ident.tenant_id))
+        .order_by(Exercise.id)
+    )
+    return [to_out(ex) for ex in exercises]
 
 
 @router.get("/search", response_model=list[ExerciseSearchOut])

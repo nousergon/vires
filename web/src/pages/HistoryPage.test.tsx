@@ -187,7 +187,7 @@ describe('HistoryPage', () => {
     mockSettings()
     vi.spyOn(api, 'listWorkouts').mockResolvedValue([])
     vi.spyOn(api, 'records').mockResolvedValue([])
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([])
+    vi.spyOn(api, 'listExercises').mockResolvedValue([])
     renderWithProviders(<HistoryPage />)
     fireEvent.click(await screen.findByText('📈 Trends'))
     expect(await screen.findByText('Choose an exercise')).toBeInTheDocument()

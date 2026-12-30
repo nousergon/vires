@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { makeExercise } from '../test/utils'
 import { api } from './api'
 import { getIdentityToken } from './identityToken'
 
@@ -57,10 +58,16 @@ describe('req helper', () => {
     await expect(api.deleteTemplate(1)).resolves.toBeUndefined()
   })
 
-  it('URL-encodes the search query and limit', async () => {
-    const f = mockFetch({ json: [] })
-    await api.searchExercises('over head', 5)
-    expect(f).toHaveBeenCalledWith('/app/api/exercises/search?q=over%20head&limit=5', expect.anything())
+  it('fetches the exercise list without sending search text', async () => {
+    const exercises = [makeExercise()]
+    const f = mockFetch({ json: exercises })
+    await expect(api.listExercises()).resolves.toEqual(exercises)
+    expect(f).toHaveBeenCalledWith('/app/api/exercises', expect.anything())
+  })
+
+  it('rejects the entire exercise list if one row cannot be searched', async () => {
+    mockFetch({ json: [makeExercise(), { id: 2, name: 'Private name' }] })
+    await expect(api.listExercises()).rejects.toThrow(/^Invalid exercise list$/)
   })
 
   it('POSTs a JSON-serialized body', async () => {
@@ -111,9 +118,9 @@ describe('transcribe (raw blob upload)', () => {
 
 describe('every endpoint resolves through req', () => {
   it('exercises the full client surface', async () => {
-    const f = mockFetch({ json: {} })
+    const f = mockFetch({ json: [] })
     await Promise.all([
-      api.searchExercises('x'),
+      api.listExercises(),
       api.createExercise({ name: 'x' }),
       api.exerciseHistory(1),
       api.getTemplate(1),

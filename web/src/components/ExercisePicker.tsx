@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
+import { exercisesKey, search, useExercises } from '../lib/exerciseSearch'
 import { api, type CreateResult, type Exercise, type ExerciseBrief } from '../lib/api'
+import { reportWriteFailure } from '../lib/writeFailure'
 import { Button, Sheet, Spinner } from './ui'
 
 export default function ExercisePicker({
@@ -13,7 +15,7 @@ export default function ExercisePicker({
   onSelect: (ex: ExerciseBrief) => void
 }) {
   const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
+  const text = q.trim()
   const [suggestion, setSuggestion] = useState<CreateResult | null>(null)
   // Non-blocking "similar exercise" hint: the exercise below is ALREADY
   // created — this only asks which one the user wants to use right now.
@@ -21,28 +23,18 @@ export default function ExercisePicker({
   const [creating, setCreating] = useState(false)
   const qc = useQueryClient()
 
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(q.trim()), 250)
-    return () => clearTimeout(id)
-  }, [q])
-
   // reset transient state whenever the sheet re-opens
   useEffect(() => {
     if (open) {
       setQ('')
-      setDebounced('')
       setSuggestion(null)
       setHint(null)
     }
   }, [open])
 
   // Just the closest few: a short list makes "nothing matches → add new" obvious.
-  const LIMIT = 6
-  const { data: hits = [], isFetching } = useQuery({
-    queryKey: ['exerciseSearch', debounced, LIMIT],
-    queryFn: () => api.searchExercises(debounced, LIMIT),
-    enabled: open && debounced.length > 0,
-  })
+  const { data, isPending, isError } = useExercises(open)
+  const hits = data ? search(data, text).slice(0, 6) : []
 
   function pick(ex: ExerciseBrief) {
     onSelect(ex)
@@ -52,9 +44,13 @@ export default function ExercisePicker({
   async function create(force: boolean) {
     setCreating(true)
     try {
-      const res = await api.createExercise({ name: q.trim(), force })
+      const res = await api.createExercise({ name: text, force }).catch(() => {
+        reportWriteFailure('add exercise', new Error('ExercisePicker.create'))
+        return null
+      })
+      if (!res) return
       if (res.created && res.exercise) {
-        qc.invalidateQueries({ queryKey: ['exerciseSearch'] })
+        qc.invalidateQueries({ queryKey: exercisesKey })
         if (res.similar_to) {
           // Advisory only — the new exercise already exists; just ask which
           // one the user wants to use right now. Never blocks the create.
@@ -85,7 +81,7 @@ export default function ExercisePicker({
         autoFocus
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search e.g. RDL, bench press, or describe it…"
+        placeholder="Search e.g. RDL or bench press…"
         // See ReplaceExerciseSheet's copy of this: without a declared type and
         // these hints iOS Safari shows its AutoFill accessory bar (passwords /
         // credit cards / contacts) over the results.
@@ -108,7 +104,7 @@ export default function ExercisePicker({
           <div className="mt-2 flex gap-2">
             <Button onClick={() => pick(exact(suggestion.duplicate_of!))}>Use it</Button>
             <Button variant="secondary" disabled={creating} onClick={() => create(true)}>
-              Create “{q.trim()}” anyway
+              Create “{text}” anyway
             </Button>
           </div>
         </div>
@@ -129,18 +125,20 @@ export default function ExercisePicker({
         </div>
       )}
 
-      {isFetching && <Spinner />}
+      {isPending && <Spinner />}
+      {isError && !data && <p>Could not load exercises</p>}
+      {text && data && hits.length === 0 && <p>No matches</p>}
 
       <ul className="mt-3 space-y-1">
-        {hits.map((h) => (
-          <li key={h.exercise.id}>
+        {hits.map((ex) => (
+          <li key={ex.id}>
             <button
-              onClick={() => pick(h.exercise)}
+              onClick={() => pick(ex)}
               className="w-full rounded-xl px-3 py-3 text-left hover:bg-slate-800"
             >
-              <div className="font-medium text-slate-100">{h.exercise.name}</div>
+              <div className="font-medium text-slate-100">{ex.name}</div>
               <div className="text-xs text-slate-400">
-                {[h.exercise.primary_muscles?.join(', '), h.exercise.equipment]
+                {[ex.primary_muscles?.join(', '), ex.equipment]
                   .filter(Boolean)
                   .join(' · ')}
               </div>
@@ -149,13 +147,13 @@ export default function ExercisePicker({
         ))}
       </ul>
 
-      {debounced && !isFetching && !suggestion && !hint && (
+      {text && data && !suggestion && !hint && (
         <button
           disabled={creating}
           onClick={() => create(false)}
           className="mt-3 w-full rounded-xl border border-dashed border-slate-600 px-3 py-3 text-left text-slate-300 hover:bg-slate-800"
         >
-          ➕ Add <span className="font-semibold">“{q.trim()}”</span> as a new exercise
+          ➕ Add <span className="font-semibold">“{text}”</span> as a new exercise
         </button>
       )}
     </Sheet>

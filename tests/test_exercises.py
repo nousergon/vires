@@ -9,7 +9,24 @@ from unittest import mock
 import numpy as np
 import pytest
 
+from api.config import get_settings
+from api.db.models import Exercise, Tenant
 from api.services import embedder
+
+
+def test_list_exercises_includes_catalog_and_own_only_in_id_order(client, db):
+    db.add(Tenant(id="other", name="Other"))
+    db.flush()
+    for tenant, name in [(get_settings().dev_tenant_id, "Mine"), ("other", "Private")]:
+        db.add(Exercise(tenant_id=tenant, name=name, canonical_name=name.lower(), provenance="user"))
+    db.commit()
+
+    response = client.get("/app/api/exercises")
+    assert response.status_code == 200
+    exercises = response.json()
+    assert [ex["id"] for ex in exercises] == sorted(ex["id"] for ex in exercises)
+    assert [ex["name"] for ex in exercises if ex["provenance"] == "user"] == ["Mine"]
+    assert "RDL" in next(ex["aliases"] for ex in exercises if ex["name"] == "Romanian Deadlift")
 
 
 def test_search_keyword_acronym(client):
