@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CalendarEntry, Integer, TemplateCreate, TemplateExercise } from './routine.ts';
+import { CalendarEntry, Integer, TemplateCreate, TemplateExercise, TemplateUpdate } from './routine.ts';
 
 export { CalendarEntry, TemplateExercise as PlannedExercise } from './routine.ts';
 
@@ -27,6 +27,15 @@ export const PlannedWorkoutCreate = TemplateCreate.extend({
   name: z.string().nullish(),
   exercises: TemplateCreate.shape.exercises.unwrap().nullish(),
 });
+export type PlannedWorkoutCreate = z.infer<typeof PlannedWorkoutCreate>;
+
+export const PlannedWorkoutUpdate = TemplateUpdate.extend({
+  scheduled_date: PlannedWorkout.shape.scheduled_date
+    .refine((day) => !day.startsWith('0000-'), 'Invalid year')
+    .nullish(),
+  status: PlannedWorkout.shape.status.nullish(),
+});
+export type PlannedWorkoutUpdate = z.infer<typeof PlannedWorkoutUpdate>;
 
 export const ProgramSummary = z.object({
   id: z.int(),
