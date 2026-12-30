@@ -42,5 +42,13 @@ export function timestamp(date: Date): string {
 
 /** How SQLite holds what it has no type for, as the Python server writes it. */
 export const column = {
+  json: z.string().transform((text): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // A parser error can include several lines of the stored value in its stack.
+      throw new SyntaxError('Invalid JSON in database');
+    }
+  }),
   flag: z.union([z.literal(0), z.literal(1)]).transform((value) => value === 1),
 };

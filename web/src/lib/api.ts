@@ -1,8 +1,12 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
-import { z } from 'zod'
+import type {
+  AilmentCheckIn, AilmentEpisode, AilmentInput, AilmentUpdate, CheckInInput,
+  Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
+} from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
+import type { Settings } from '../../../shared/settings'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
@@ -47,26 +51,28 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 // ---- types ---------------------------------------------------------------- //
-const exerciseBrief = z.object({
-  id: z.int(),
-  name: z.string().min(1),
-  primary_muscles: z.array(z.string()),
-  equipment: z.string().nullable(),
-  is_timed: z.boolean(),
-  movement_pattern: z.string().nullable(),
-})
-export type ExerciseBrief = z.infer<typeof exerciseBrief>
+export interface ExerciseBrief {
+  id: number
+  name: string
+  primary_muscles: string[]
+  equipment: string | null
+  is_timed: boolean
+  movement_pattern: string | null
+}
 
-const exercise = exerciseBrief.extend({
-  secondary_muscles: z.array(z.string()),
-  mechanic: z.string().nullable(),
-  category: z.string().nullable(),
-  description: z.string().nullable(),
-  provenance: z.string().min(1),
-  aliases: z.array(z.string()),
-})
-export type Exercise = z.infer<typeof exercise>
-const exerciseList = z.array(exercise)
+export interface Exercise extends ExerciseBrief {
+  secondary_muscles: string[]
+  mechanic: string | null
+  category: string | null
+  description: string | null
+  provenance: string
+  aliases: string[]
+}
+
+export interface SearchHit {
+  exercise: Exercise
+  score: number
+}
 
 // A ranked substitute for an exercise (the in-workout "replace" suggestions).
 // Verdict is always 'equivalent' or 'comparable' — different-stimulus
@@ -352,31 +358,8 @@ export interface TemplateExerciseInput {
   notes?: string | null
 }
 
-export type WeightUnit = 'lb' | 'kg'
-
-export type Weekday =
-  | 'monday'
-  | 'tuesday'
-  | 'wednesday'
-  | 'thursday'
-  | 'friday'
-  | 'saturday'
-  | 'sunday'
-
-export interface Settings {
-  weight_unit: WeightUnit
-  default_rest_seconds: number
-  default_sets: number
-  default_reps: number
-  timer_sound: boolean
-  timer_vibration: boolean
-  timer_notification: boolean
-  timer_keep_awake: boolean
-  // Durable weekly-lifting day preference the coach honors on every
-  // generation (e.g. ['monday', 'thursday']) — empty = no standing
-  // preference, unchanged behavior.
-  preferred_weekdays: Weekday[]
-}
+export type { AilmentCheckIn, AilmentEpisode, AilmentInput, Constraint, ConstraintInput, PendingAilmentCheckIn } from '../../../shared/limits'
+export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 
 // ---- personal records ----------------------------------------------------- //
 export type RecordWindow = 'all' | 'year' | 'quarter' | 'month'
@@ -577,17 +560,6 @@ export interface Objective {
   updated_at: string
 }
 
-export interface Constraint {
-  id: number
-  kind: 'injury' | 'schedule' | 'equipment'
-  label: string
-  directives: string | null
-  defer_to_professional: boolean
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
 export interface ProgramStrategy {
   program_id: number
   name: string
@@ -620,49 +592,6 @@ export interface ObjectiveInput {
   parent_objective_id?: number | null
 }
 
-export interface ConstraintInput {
-  kind: 'injury' | 'schedule' | 'equipment'
-  label: string
-  directives?: string | null
-  defer_to_professional?: boolean | null
-}
-
-export interface AilmentCheckIn {
-  id: number
-  ailment_id: number
-  check_in_date: string
-  severity: number
-  note: string | null
-  created_at: string
-}
-
-export interface AilmentEpisode {
-  id: number
-  label: string
-  onset_date: string
-  notes: string | null
-  status: 'active' | 'improving' | 'resolved'
-  resolved_at: string | null
-  created_at: string
-  updated_at: string
-  latest_severity: number | null
-  latest_check_in_date: string | null
-  check_ins: AilmentCheckIn[]
-}
-
-export interface PendingAilmentCheckIn {
-  ailment: AilmentEpisode
-  last_severity: number | null
-  last_check_in_date: string | null
-}
-
-export interface AilmentInput {
-  label: string
-  onset_date?: string | null
-  notes?: string | null
-  initial_severity?: number | null
-}
-
 // ---- endpoints ------------------------------------------------------------ //
 export const api = {
   // auth — sign-in and sign-out both live on the shared nousergon-auth
@@ -672,11 +601,8 @@ export const api = {
   getMe: () => req<Me>('/auth/me'),
 
   // exercises
-  listExercises: async () => {
-    const result = exerciseList.safeParse(await req<unknown>('/exercises'))
-    if (!result.success) throw new Error('Invalid exercise list')
-    return result.data
-  },
+  searchExercises: (q: string, limit = 25) =>
+    req<SearchHit[]>(`/exercises/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   createExercise: (body: {
     name: string
     primary_muscles?: string[]
@@ -911,7 +837,7 @@ export const api = {
   listConstraints: () => req<Constraint[]>('/constraints'),
   createConstraint: (body: ConstraintInput) =>
     req<Constraint>('/constraints', { method: 'POST', body: JSON.stringify(body) }),
-  updateConstraint: (id: number, body: Partial<ConstraintInput & { is_active: boolean }>) =>
+  updateConstraint: (id: number, body: ConstraintUpdate) =>
     req<Constraint>(`/constraints/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteConstraint: (id: number) => req<void>(`/constraints/${id}`, { method: 'DELETE' }),
 
@@ -922,11 +848,11 @@ export const api = {
     ),
   createAilment: (body: AilmentInput) =>
     req<AilmentEpisode>('/ailments', { method: 'POST', body: JSON.stringify(body) }),
-  updateAilment: (id: number, body: Partial<AilmentInput & { status: AilmentEpisode['status'] }>) =>
+  updateAilment: (id: number, body: AilmentUpdate) =>
     req<AilmentEpisode>(`/ailments/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   addAilmentCheckIn: (
     id: number,
-    body: { severity: number; note?: string | null; check_in_date?: string },
+    body: CheckInInput,
   ) =>
     req<AilmentCheckIn>(`/ailments/${id}/check-ins`, {
       method: 'POST',

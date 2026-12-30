@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
-import { renderWithProviders, makeExercise } from '../test/utils'
+import { renderWithProviders, makeHit } from '../test/utils'
 import ExerciseTrend from './ExerciseTrend'
 import { api } from '../lib/api'
 import type { ExercisePerformance } from '../lib/api'
@@ -15,7 +15,7 @@ function pickExercise(name = 'Bench Press') {
 
 describe('ExerciseTrend', () => {
   it('shows a chart of max weight per session after picking an exercise', async () => {
-    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 3, name: 'Bench Press' })])
+    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 3, name: 'Bench Press' })])
     const history: ExercisePerformance[] = [
       {
         session_id: 2,
@@ -51,7 +51,7 @@ describe('ExerciseTrend', () => {
   })
 
   it('re-fetches with the new limit when a different window is selected', async () => {
-    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 3, name: 'Bench Press' })])
+    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 3, name: 'Bench Press' })])
     const fetchHistory = vi.spyOn(api, 'exerciseHistory').mockResolvedValue([])
 
     renderWithProviders(<ExerciseTrend />)
@@ -63,7 +63,7 @@ describe('ExerciseTrend', () => {
   })
 
   it('shows an empty state when the exercise has no working sets logged', async () => {
-    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 3, name: 'Bench Press' })])
+    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 3, name: 'Bench Press' })])
     vi.spyOn(api, 'exerciseHistory').mockResolvedValue([])
 
     renderWithProviders(<ExerciseTrend />)
@@ -73,8 +73,8 @@ describe('ExerciseTrend', () => {
   })
 
   it('charts longest hold (not weight) for a timed exercise', async () => {
-    vi.spyOn(api, 'listExercises').mockResolvedValue([
-      makeExercise({ id: 5, name: 'Plank', is_timed: true }),
+    vi.spyOn(api, 'searchExercises').mockResolvedValue([
+      makeHit({ id: 5, name: 'Plank', is_timed: true }),
     ])
     vi.spyOn(api, 'exerciseHistory').mockResolvedValue([
       {
