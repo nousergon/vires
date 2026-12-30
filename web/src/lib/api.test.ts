@@ -127,8 +127,11 @@ describe('every endpoint resolves through req', () => {
       api.createTemplate({ name: 'x', exercises: [] }),
       api.updateTemplate(1, { name: 'x' }),
       api.deleteTemplate(1),
+      api.listActivityTemplates(),
+      api.logActivity({ name: 'Hike', distance: 5, elevation_gain: 800 }),
       api.listWorkouts(),
       api.getWorkout(1),
+      api.updateWorkout(1, { name: 'Morning hike' }),
       api.finishWorkout(1),
       api.deleteWorkout(1),
       api.addWorkoutExercise(1, { exercise_id: 2 }),
@@ -155,6 +158,6 @@ describe('every endpoint resolves through req', () => {
       api.pushSchedule('t1', 60, 'Rest over'),
       api.pushCancel('t1'),
     ])
-    expect(f).toHaveBeenCalledTimes(34)
+    expect(f).toHaveBeenCalledTimes(37)
   })
 })

@@ -80,29 +80,7 @@ export type {
   Recurrence, SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 
-export type { ActivityLogInput, RouteSource, Terrain, WorkoutSessionUpdate } from '../../../shared/activity'
-
-// ---- route derivation (trail search / draw / GPX) ------------------------- //
-export interface RoutePoint {
-  lat: number
-  lon: number
-  ele_m?: number | null
-}
-
-// Canonical SI route stats (the UI converts to display units to prefill fields).
-export interface RouteStats {
-  distance_m: number
-  elevation_gain_m: number | null
-  point_count: number
-  duration_s: number | null
-}
-
-export interface TrailCandidate {
-  osm_id: number
-  name: string
-  distance_m: number
-  points: RoutePoint[]
-}
+export type { ActivityLogInput, Terrain, WorkoutSessionUpdate } from '../../../shared/activity'
 
 export type {
   SwapFeedback, Template, TemplateExercise, TemplateExerciseInput, TemplateSummary,
@@ -163,15 +141,6 @@ export const api = {
   listActivityTemplates: () => req<ActivityTemplate[]>('/workouts/activity-templates'),
   logActivity: (body: ActivityLogInput) =>
     req<WorkoutSession>('/workouts/activity', { method: 'POST', body: JSON.stringify(body) }),
-  // route derivation — all three feed the same editable activity route fields
-  searchTrails: (q: string) =>
-    req<{ candidates: TrailCandidate[]; provider_ok: boolean }>(
-      `/routes/search?q=${encodeURIComponent(q)}`,
-    ),
-  measureRoute: (points: RoutePoint[]) =>
-    req<RouteStats>('/routes/measure', { method: 'POST', body: JSON.stringify({ points }) }),
-  importGpx: (gpxText: string) =>
-    req<RouteStats>('/routes/import-gpx', { method: 'POST', body: gpxText }),
   listWorkouts: () => req<WorkoutSummary[]>('/workouts'),
   // Every tag the user has ever applied to a session, most-used first —
   // powers the tag quick-complete chips in TagsEditor.
