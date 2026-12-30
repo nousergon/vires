@@ -21,7 +21,9 @@ def test_list_exercises_excludes_synonym_rows_and_other_tenants(client, db):
     db.add(Tenant(id="other", name="Other"))
     db.flush()
     for tenant, name in [(get_settings().dev_tenant_id, "Mine"), ("other", "Private")]:
-        db.add(Exercise(tenant_id=tenant, name=name, canonical_name=name.lower(), provenance="user"))
+        db.add(
+            Exercise(tenant_id=tenant, name=name, canonical_name=name.lower(), provenance="user")
+        )
     synonym = Exercise(name="RDL", canonical_name="rdl", canonical_exercise_id=deadlift_id)
     db.add(synonym)
     db.commit()
