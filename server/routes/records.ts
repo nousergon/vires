@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { ExerciseBrief, PerformedSet } from '../../shared/exercise.ts';
-import { ExerciseRecords, RecordMetric, RecordWindow } from '../../shared/workout.ts';
+import { ExerciseRecords, RecordMetric, RecordWindow } from '../../shared/record.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
 import { round } from '../core/round.ts';
