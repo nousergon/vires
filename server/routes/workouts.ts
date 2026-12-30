@@ -10,6 +10,7 @@ import type { Signed } from '../auth.ts';
 import { ailmentGate } from '../coach/context.ts';
 import { round } from '../core/round.ts';
 import { column, row, timestamp, transaction } from '../db.ts';
+import { activities } from './activities.ts';
 
 const Limit = Integer.pipe(z.int().min(1).max(100));
 const Offset = Integer.pipe(z.int().min(0));
@@ -51,7 +52,8 @@ async function json(req: HonoRequest) {
   });
 }
 
-export function workouts({ db, now }: Outside) {
+export function workouts(outside: Outside) {
+  const { db, now } = outside;
   const owned = 'user_id = ? AND tenant_id = ?';
   const fields = 'id, session_type, name, started_at, ended_at, tags, energy_level, workout_intensity, challenge_level';
   const list = db.prepare(`SELECT ${fields} FROM workout_sessions WHERE ${owned} AND started_at <= ?
@@ -66,9 +68,7 @@ export function workouts({ db, now }: Outside) {
   const activity = row(
     db,
     shapes.ActivityDetail,
-    `SELECT template_key, duration_s, regions, intensity, pack_weight_kg,
-    bodyweight_kg, distance_m, elevation_gain_m, terrain, metabolic_cost_kj, source, sport, event_end_date, recurrence, objective_id
-    FROM activity_details WHERE session_id IN (${session})`,
+    `SELECT ${shapes.ActivityDetail.keyof().options.join(', ')} FROM activity_details WHERE session_id IN (${session})`,
   );
   const targets =
     'exercise_id, order_index, target_sets, target_reps, target_weight, target_duration_seconds, rest_seconds, notes';
@@ -294,6 +294,7 @@ export function workouts({ db, now }: Outside) {
   }
 
   return new Hono<Signed>()
+    .route('/', activities(outside, detail, json))
     .post('/workouts', async (c) => {
       const body = shapes.WorkoutStart.parse(await json(c.req));
       return c.json(

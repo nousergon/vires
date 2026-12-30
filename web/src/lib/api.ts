@@ -1,6 +1,7 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import type { ActivityLogInput, MaterializeOccurrence, WorkoutSessionUpdate } from '../../../shared/activity'
 import { type CalendarEntry, PlannedWorkout, type ProgramSummary } from '../../../shared/calendar'
 import { type ProgramPreview, type ProgramSpec, WorkoutPreview, type WorkoutRequest } from '../../../shared/coach'
 import {
@@ -20,7 +21,7 @@ import type {
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
-  ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
+  ActivityTemplate,
   SessionExercise, SessionExerciseIn, SessionExerciseReorder, SessionExerciseReplace, SessionExerciseUpdate,
   SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
 } from '../../../shared/workout'
@@ -79,68 +80,7 @@ export type {
   Recurrence, SessionExercise, SessionType, SetEntry, WorkoutSession, WorkoutSummary,
 } from '../../../shared/workout'
 
-export type Terrain = 'treadmill' | 'road' | 'trail' | 'offtrail' | 'snow'
-
-export type RouteSource = 'manual' | 'route_search' | 'route_draw' | 'gpx' | 'health'
-
-// Quick-log / create payload — numbers in the account's DISPLAY units
-// (server converts). A future started_at with no other event fields is a
-// plain "planned activity"; recurrence/event_end_date/objective_id are the
-// event-only axes (formerly a separate CalendarEvent create).
-export interface ActivityLogInput {
-  name: string
-  template_key?: string
-  duration_s?: number | null
-  regions: LoadRegions
-  intensity: LoadIntensity
-  // ISO datetime — omit to default to now server-side; set to backdate OR
-  // future-date (a future date leaves ended_at null server-side).
-  started_at?: string | null
-  // Route capture — optional for every template.
-  distance?: number | null
-  elevation_gain?: number | null
-  terrain?: Terrain
-  source?: RouteSource
-  // Load-carriage — never required. bodyweight is required IFF pack_weight
-  // is given (server-validated).
-  pack_weight?: number | null
-  bodyweight?: number | null
-  // Event-merge fields.
-  sport?: string | null
-  recurrence?: Recurrence
-  event_end_date?: string | null
-  objective_id?: number | null
-}
-
-// Partial update to a session (PATCH /workouts/{id}) — edits a still-open
-// future/planned activity, OR closes one out by including ended_at ("log
-// what actually happened"). Only send the fields you're changing.
-export interface WorkoutSessionUpdate {
-  name?: string
-  started_at?: string
-  ended_at?: string
-  notes?: string | null
-  // Session-tracking fields — valid on any session type. `tags` replaces the
-  // whole list; the 1–10 ratings can be revised after finishing.
-  tags?: string[]
-  energy_level?: number | null
-  workout_intensity?: number | null
-  challenge_level?: number | null
-  template_key?: string
-  duration_s?: number | null
-  regions?: LoadRegions
-  intensity?: LoadIntensity
-  distance?: number | null
-  elevation_gain?: number | null
-  terrain?: Terrain
-  source?: RouteSource
-  pack_weight?: number | null
-  bodyweight?: number | null
-  sport?: string | null
-  recurrence?: Recurrence
-  event_end_date?: string | null
-  objective_id?: number | null
-}
+export type { ActivityLogInput, RouteSource, Terrain, WorkoutSessionUpdate } from '../../../shared/activity'
 
 // ---- route derivation (trail search / draw / GPX) ------------------------- //
 export interface RoutePoint {
@@ -242,7 +182,7 @@ export const api = {
   // Materializes one virtual (expanded-on-read) occurrence of a recurring
   // activity into a real, linked row — idempotent (re-tapping an
   // already-materialized occurrence just returns it).
-  materializeOccurrence: (id: number, occurrenceDate: string) =>
+  materializeOccurrence: (id: number, occurrenceDate: MaterializeOccurrence['occurrence_date']) =>
     req<WorkoutSession>(`/workouts/${id}/occurrences`, {
       method: 'POST',
       body: JSON.stringify({ occurrence_date: occurrenceDate }),

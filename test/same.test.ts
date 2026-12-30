@@ -25,6 +25,7 @@ const BUILT = [
   'history',
   'workout: starting and sets',
   'workout: exercises',
+  'activities',
   'records',
 ];
 
