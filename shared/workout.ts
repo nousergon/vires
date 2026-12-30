@@ -1,6 +1,32 @@
 import { z } from 'zod';
 import { ExercisePerformance, PerformedSet } from './exercise.ts';
-import { CalendarEntry, TemplateExercise } from './routine.ts';
+import { CalendarEntry, Integer, TemplateCreate, TemplateExercise } from './routine.ts';
+import { SettingsUpdate } from './settings.ts';
+
+export const WorkoutStart = z.object({
+  template_id: Integer.nullish(),
+  name: z.string().nullish(),
+  tags: z.string().array().nullish(),
+});
+export type WorkoutStart = z.infer<typeof WorkoutStart>;
+
+const Flag = SettingsUpdate.shape.timer_sound.unwrap();
+const MeasurementInput = TemplateCreate.shape.exercises.unwrap().element.shape.target_weight;
+export const SetUpdate = z.object({
+  reps: Integer.nullish(),
+  weight: MeasurementInput,
+  rpe: MeasurementInput,
+  duration_seconds: Integer.nullish(),
+  is_warmup: Flag.optional(),
+  done: Flag.nullish(),
+});
+export type SetUpdate = z.infer<typeof SetUpdate>;
+export const SetIn = SetUpdate.extend({
+  set_number: Integer.nullish(),
+  done: Flag.optional(),
+  client_uuid: z.string().nullish(),
+});
+export type SetIn = z.infer<typeof SetIn>;
 
 export const SetEntry = PerformedSet.extend({
   id: z.int(),

@@ -23,6 +23,7 @@ const BUILT = [
   'coach: a new plan',
   'coach: a changed plan',
   'history',
+  'workout: starting and sets',
   'records',
 ];
 

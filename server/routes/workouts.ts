@@ -1,13 +1,15 @@
-import { Hono } from 'hono';
+import { Hono, type HonoRequest } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { ExerciseBrief, ExercisePerformance } from '../../shared/exercise.ts';
+import { AilmentEpisode } from '../../shared/limits.ts';
 import { Integer } from '../../shared/routine.ts';
 import * as shapes from '../../shared/workout.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
+import { ailmentGate } from '../coach/context.ts';
 import { round } from '../core/round.ts';
-import { column, row, timestamp } from '../db.ts';
+import { column, row, timestamp, transaction } from '../db.ts';
 
 const Limit = Integer.pipe(z.int().min(1).max(100));
 const Offset = Integer.pipe(z.int().min(0));
@@ -38,6 +40,15 @@ const Entry = shapes.SetEntry.extend({ is_warmup: column.flag, completed_at: Tim
 const Previous = ExercisePerformance.omit({ sets: true }).extend({ id: z.int(), date: Time });
 type Owner = Signed['Variables'];
 
+const Episode = AilmentEpisode.pick({ label: true, status: true, latest_severity: true });
+const setPath = '/workouts/:id/exercises/:exercise/sets';
+
+async function json(req: HonoRequest) {
+  return req.json<unknown>().catch(() => {
+    throw new HTTPException(422, { message: 'Invalid JSON' });
+  });
+}
+
 export function workouts({ db, now }: Outside) {
   const owned = 'user_id = ? AND tenant_id = ?';
   const fields = 'id, session_type, name, started_at, ended_at, tags, energy_level, workout_intensity, challenge_level';
@@ -57,19 +68,21 @@ export function workouts({ db, now }: Outside) {
     bodyweight_kg, distance_m, elevation_gain_m, terrain, metabolic_cost_kj, source, sport, event_end_date, recurrence, objective_id
     FROM activity_details WHERE session_id IN (${session})`,
   );
+  const targets =
+    'exercise_id, order_index, target_sets, target_reps, target_weight, target_duration_seconds, rest_seconds, notes';
   const items = db.prepare(
-    `SELECT id, exercise_id, order_index, target_sets, target_reps, target_weight,
-      target_duration_seconds, rest_seconds, notes
+    `SELECT id, ${targets}
     FROM session_exercises WHERE session_id IN (${session}) ORDER BY order_index`,
   );
   const exercise = row(
     db,
-    Brief,
-    `SELECT id, name, primary_muscles, equipment, is_timed, movement_pattern FROM exercises
+    Brief.extend({ secondary_muscles: Brief.shape.primary_muscles }),
+    `SELECT id, name, primary_muscles, secondary_muscles, equipment, is_timed, movement_pattern FROM exercises
     WHERE (created_by_user_id IS NULL OR created_by_user_id = ?) AND (tenant_id IS NULL OR tenant_id = ?) AND id = ?`,
   );
+  const setFields = 'id, set_number, reps, weight, rpe, duration_seconds, is_warmup, completed_at, client_uuid';
   const entries = db.prepare(
-    `SELECT id, set_number, reps, weight, rpe, duration_seconds, is_warmup, completed_at, client_uuid
+    `SELECT ${setFields}
     FROM set_entries WHERE session_exercise_id IN (
       SELECT se.id FROM session_exercises se JOIN workout_sessions w ON w.id = se.session_id
       WHERE ${owned} AND se.id = ?
@@ -86,6 +99,49 @@ export function workouts({ db, now }: Outside) {
   ) candidate WHERE EXISTS (SELECT 1 FROM set_entries WHERE session_exercise_id = candidate.id)
     ORDER BY date DESC LIMIT 1`,
   );
+
+  const checkIns =
+    db.prepare(`SELECT label, status, severity AS latest_severity FROM ailment_episodes e LEFT JOIN ailment_check_ins c
+    ON c.id = (SELECT id FROM ailment_check_ins WHERE ailment_id = e.id ORDER BY check_in_date DESC, id DESC LIMIT 1)
+    WHERE ${owned} AND status != 'resolved' ORDER BY onset_date DESC, e.id DESC`);
+  const routine = row(
+    db,
+    z.object({ name: z.string() }),
+    `SELECT name FROM workout_templates WHERE ${owned} AND id = ?`,
+  );
+  const planned = db.prepare(`SELECT id, ${targets} FROM template_exercises
+    WHERE template_id IN (SELECT id FROM workout_templates WHERE ${owned} AND id = ?) ORDER BY order_index`);
+  const start = db.prepare(`INSERT INTO workout_sessions (user_id, tenant_id, name, template_id, tags, started_at)
+    VALUES (?, ?, ?, ?, ?, ?)`);
+  const addItem = db.prepare(`INSERT INTO session_exercises (${targets}, session_id)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, id FROM workout_sessions WHERE ${owned} AND id = ?`);
+
+  const slot = `SELECT id FROM session_exercises WHERE session_id IN (${session}) AND id = ?`;
+  const findSlot = row(db, z.object({ id: z.int() }), slot);
+  const addSet = row(
+    db,
+    Entry,
+    `INSERT INTO set_entries
+    (set_number, reps, weight, rpe, duration_seconds, is_warmup, completed_at, client_uuid, created_at, session_exercise_id)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, id FROM (${slot}) RETURNING ${setFields}`,
+  );
+  const whichSet = `session_exercise_id IN (${slot}) AND id = ?`;
+  const editSet = row(
+    db,
+    Entry,
+    `UPDATE set_entries SET reps = ?, weight = ?, rpe = ?, duration_seconds = ?,
+    is_warmup = ?, completed_at = CASE WHEN ? THEN ? ELSE completed_at END
+    WHERE ${whichSet} RETURNING ${setFields}`,
+  );
+  const removeSet = db.prepare(`DELETE FROM set_entries WHERE ${whichSet}`);
+
+  function slotKey(owner: Owner, req: HonoRequest) {
+    const key = [owner.user, owner.tenant, Integer.parse(req.param('id'))] as const;
+    const id = Integer.parse(req.param('exercise'));
+    if (!byId(...key)) throw new HTTPException(404, { message: 'Workout not found' });
+    if (!findSlot(...key, id)) throw new HTTPException(404, { message: 'Exercise not in this workout' });
+    return [...key, id] as const;
+  }
 
   function sets({ user, tenant }: Owner, id: number) {
     return Entry.array().parse(entries.all(user, tenant, id));
@@ -123,7 +179,7 @@ export function workouts({ db, now }: Outside) {
         const last = previous(owner.user, owner.tenant, exercise_id, id);
         return {
           ...item,
-          exercise: brief,
+          exercise: ExerciseBrief.parse(brief),
           sets: sets(owner, item.id),
           previous_performance: last ? ExercisePerformance.parse({ ...last, sets: sets(owner, last.id) }) : null,
         };
@@ -131,7 +187,145 @@ export function workouts({ db, now }: Outside) {
     return { ...fields, exercises, activity: activity(...key) ?? null };
   }
 
+  function startWorkout(owner: Owner, body: shapes.WorkoutStart) {
+    const { user, tenant } = owner;
+    const { flags, blocked, check } = ailmentGate(Episode.array().parse(checkIns.all(user, tenant)));
+    if (blocked.length) {
+      const names = blocked.map(({ label, latest_severity }) => `${label} (${latest_severity}/10)`).join(', ');
+      throw new HTTPException(409, {
+        message: `Training is paused for this lower-body/knee ailment: ${names}. Log an improved check-in or resolve the ailment before starting.`,
+      });
+    }
+    const template = body.template_id ?? null;
+    let name = body.name ?? null;
+    if (template !== null) {
+      const found = routine(user, tenant, template);
+      if (!found) throw new HTTPException(404, { message: 'Template not found' });
+      name ||= found.name;
+    }
+    const time = timestamp(now());
+    const id = Number(start.run(user, tenant, name, template, JSON.stringify(body.tags ?? []), time).lastInsertRowid);
+    if (template === null) return detail(owner, id);
+
+    const warnings = flags.map(({ label, latest_severity }) => `${label} at ${latest_severity}/10`).join('; ');
+    for (const item of Item.array().parse(planned.all(user, tenant, template))) {
+      const move = exercise(user, tenant, item.exercise_id);
+      if (!move) throw new HTTPException(404, { message: 'Exercise not found' });
+      let { notes, target_weight } = item;
+      if (target_weight !== null && move.equipment === 'dumbbell') target_weight /= 2;
+      if (check(move)) {
+        const warning = `⚠ Ailment check-in: ${warnings} — consider lighter load or a swap for this exercise.`;
+        notes = notes ? `${warning}\n${notes}` : warning;
+      }
+      addItem.run(
+        item.exercise_id,
+        item.order_index,
+        item.target_sets,
+        item.target_reps,
+        target_weight,
+        item.target_duration_seconds,
+        item.rest_seconds,
+        notes,
+        user,
+        tenant,
+        id,
+      );
+    }
+
+    const workout = detail(owner, id);
+    for (const item of workout.exercises) {
+      const history = item.previous_performance?.sets ?? [];
+      const timed = item.exercise.is_timed;
+      for (let i = 0; i < (item.target_sets ?? 0); i++) {
+        const last = history[i] ?? history.at(-1);
+        const entry = addSet(
+          i + 1,
+          timed ? null : last?.reps || item.target_reps,
+          last?.weight ?? item.target_weight,
+          null,
+          timed ? item.target_duration_seconds : null,
+          0,
+          null,
+          null,
+          time,
+          user,
+          tenant,
+          id,
+          item.id,
+        );
+        if (!entry) throw new HTTPException(404, { message: 'Exercise not in this workout' });
+        item.sets.push(entry);
+      }
+    }
+    return workout;
+  }
+
   return new Hono<Signed>()
+    .post('/workouts', async (c) => {
+      const body = shapes.WorkoutStart.parse(await json(c.req));
+      return c.json(
+        transaction(db, () => startWorkout(c.var, body)),
+        201,
+      );
+    })
+    .post(setPath, async (c) => {
+      const body = shapes.SetIn.parse(await json(c.req));
+      const saved = transaction(db, () => {
+        const key = slotKey(c.var, c.req);
+        const current = sets(c.var, key[3]);
+        const existing = current.find((set) => body.client_uuid != null && set.client_uuid === body.client_uuid);
+        if (existing) return existing;
+        const number = body.set_number || (current.at(-1)?.set_number ?? 0) + 1;
+        const time = timestamp(now());
+        const entry = addSet(
+          number,
+          body.reps ?? null,
+          body.weight ?? null,
+          body.rpe ?? null,
+          body.duration_seconds ?? null,
+          Number(body.is_warmup ?? false),
+          body.done === false ? null : time,
+          body.client_uuid ?? null,
+          time,
+          ...key,
+        );
+        if (!entry) throw new HTTPException(404, { message: 'Exercise not in this workout' });
+        return entry;
+      });
+      return c.json(saved, 201);
+    })
+    .patch(`${setPath}/:set`, async (c) => {
+      const body = shapes.SetUpdate.parse(await json(c.req));
+      const id = Integer.parse(c.req.param('set'));
+      const saved = transaction(db, () => {
+        const key = slotKey(c.var, c.req);
+        const current = sets(c.var, key[3]).find((set) => set.id === id);
+        if (!current) throw new HTTPException(404, { message: 'Set not found' });
+        const set = shapes.SetEntry.parse({ ...current, ...body });
+        const updated = editSet(
+          set.reps,
+          set.weight,
+          set.rpe,
+          set.duration_seconds,
+          Number(set.is_warmup),
+          Number(body.done != null),
+          body.done ? timestamp(now()) : null,
+          ...key,
+          id,
+        );
+        if (!updated) throw new HTTPException(404, { message: 'Set not found' });
+        return updated;
+      });
+      return c.json(saved);
+    })
+    .delete(`${setPath}/:set`, (c) => {
+      const id = Integer.parse(c.req.param('set'));
+      transaction(db, () => {
+        if (!removeSet.run(...slotKey(c.var, c.req), id).changes)
+          throw new HTTPException(404, { message: 'Set not found' });
+      });
+      return c.body(null, 204);
+    })
     .get('/workouts', (c) => {
       const limit = Limit.parse(c.req.queries('limit')?.at(-1) ?? 30);
       const offset = Offset.parse(c.req.queries('offset')?.at(-1) ?? 0);
