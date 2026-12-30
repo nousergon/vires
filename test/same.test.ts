@@ -17,6 +17,8 @@ const BUILT = [
   'routines: reading',
   'routines: saving',
   'goals: reading',
+  'history',
+  'records',
 ];
 
 const Row = z.record(z.string(), z.unknown());
