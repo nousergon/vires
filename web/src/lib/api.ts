@@ -10,6 +10,9 @@ import type {
   Constraint, ConstraintInput, ConstraintUpdate, PendingAilmentCheckIn,
 } from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
+import type {
+  CalendarEntry, Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
+} from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import { getIdentityToken } from './identityToken'
 
@@ -79,7 +82,7 @@ export interface SessionExercise {
   previous_performance: ExercisePerformance | null
 }
 
-export type SessionType = 'strength' | 'activity'
+export type SessionType = NonNullable<CalendarEntry['session_type']>
 
 export type Terrain = 'treadmill' | 'road' | 'trail' | 'offtrail' | 'snow'
 
@@ -249,57 +252,9 @@ export interface WorkoutSummary {
   activity: ActivityDetail | null
 }
 
-export interface TemplateExercise {
-  id: number
-  order_index: number
-  exercise: ExerciseBrief
-  target_sets: number | null
-  target_reps: number | null
-  target_weight: number | null
-  target_duration_seconds: number | null
-  rest_seconds: number | null
-  notes: string | null
-}
-
-export interface SwapFeedback {
-  from_exercise: ExerciseBrief
-  to_exercise: ExerciseBrief
-  verdict: 'equivalent' | 'comparable' | 'different_stimulus'
-  same_pattern: boolean
-  muscle_overlap: number
-  equipment_changed: boolean
-  rationale: string
-}
-
-export interface Template {
-  id: number
-  name: string
-  notes: string | null
-  created_at: string
-  updated_at: string
-  exercises: TemplateExercise[]
-  // Populated on PUT (a save that changed the exercise list); empty on GET/POST.
-  swap_feedback: SwapFeedback[]
-}
-
-export interface TemplateSummary {
-  id: number
-  name: string
-  notes: string | null
-  exercise_count: number
-  updated_at: string
-}
-
-export interface TemplateExerciseInput {
-  exercise_id: number
-  target_sets?: number | null
-  target_reps?: number | null
-  target_weight?: number | null
-  target_duration_seconds?: number | null
-  rest_seconds?: number | null
-  notes?: string | null
-}
-
+export type {
+  CalendarEntry, SwapFeedback, Template, TemplateExercise, TemplateExerciseInput, TemplateSummary,
+} from '../../../shared/routine'
 export type { AilmentCheckIn, AilmentEpisode, AilmentInput, Constraint, ConstraintInput, PendingAilmentCheckIn } from '../../../shared/limits'
 export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 
@@ -324,31 +279,6 @@ export interface ExerciseRecords {
 }
 
 // ---- plan / calendar / coach ---------------------------------------------- //
-export interface CalendarEntry {
-  kind: 'session' | 'planned' | 'objective' | 'objective_block' | 'ailment'
-  date: string // YYYY-MM-DD
-  id: number
-  name: string | null
-  // session: completed|in_progress|upcoming; planned: planned|completed|skipped;
-  // objective: peak|event; objective_block: block; ailment: active|improving|resolved
-  status: string
-  program_id?: number | null
-  template_id?: number | null
-  objective_id?: number | null
-  objective_name?: string | null
-  exercise_count: number
-  session_id?: number | null
-  // planned only: set when the coach auto-moved this day forward because it
-  // was missed — the date it moved FROM.
-  rescheduled_from?: string | null
-  // session only: distinguishes a lift from a logged/planned activity.
-  session_type?: SessionType | null
-  // session only: True for a synthesized weekly occurrence with no row of
-  // its own yet. `id` is the recurring template session's real id — pair
-  // with `date` to materializeOccurrence() it.
-  virtual?: boolean
-}
-
 export interface PlannedExercise {
   id: number
   order_index: number
@@ -558,11 +488,11 @@ export const api = {
   // templates
   listTemplates: () => req<TemplateSummary[]>('/templates'),
   getTemplate: (id: number) => req<Template>(`/templates/${id}`),
-  createTemplate: (body: { name: string; notes?: string; exercises: TemplateExerciseInput[] }) =>
+  createTemplate: (body: TemplateCreate) =>
     req<Template>('/templates', { method: 'POST', body: JSON.stringify(body) }),
   updateTemplate: (
     id: number,
-    body: { name?: string; notes?: string; exercises?: TemplateExerciseInput[] },
+    body: TemplateUpdate,
   ) => req<Template>(`/templates/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteTemplate: (id: number) => req<void>(`/templates/${id}`, { method: 'DELETE' }),
 
