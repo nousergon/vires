@@ -17,6 +17,8 @@ const BUILT = [
   'routines: reading',
   'routines: saving',
   'goals: reading',
+  'goals: saving',
+  'plan: reading',
   'history',
   'records',
 ];

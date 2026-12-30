@@ -1,8 +1,9 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import type { CalendarEntry, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
 import {
-  Exercise, type CreateResult, type ExerciseBrief, type ExerciseInput,
+  Exercise, type CreateResult, type ExerciseInput,
   type ExercisePerformance, type ExerciseSuggestion,
 } from '../../../shared/exercise'
 import type { ActiveObjective, Objective, ObjectiveInput, ObjectiveUpdate } from '../../../shared/goal'
@@ -12,7 +13,7 @@ import type {
 } from '../../../shared/limits'
 import type { Me } from '../../../shared/me'
 import type {
-  CalendarEntry, Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
+  Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
@@ -159,40 +160,13 @@ export interface TrailCandidate {
 }
 
 export type {
-  CalendarEntry, SwapFeedback, Template, TemplateExercise, TemplateExerciseInput, TemplateSummary,
+  SwapFeedback, Template, TemplateExercise, TemplateExerciseInput, TemplateSummary,
 } from '../../../shared/routine'
 export type { AilmentCheckIn, AilmentEpisode, AilmentInput, Constraint, ConstraintInput, PendingAilmentCheckIn } from '../../../shared/limits'
 export type { Settings, Weekday, WeightUnit } from '../../../shared/settings'
 
 // ---- plan / calendar / coach ---------------------------------------------- //
-export interface PlannedExercise {
-  id: number
-  order_index: number
-  exercise: ExerciseBrief
-  target_sets: number | null
-  target_reps: number | null
-  target_weight: number | null
-  target_duration_seconds: number | null
-  rest_seconds: number | null
-  notes: string | null
-}
-
-export interface PlannedWorkout {
-  id: number
-  program_id: number | null
-  template_id: number | null
-  scheduled_date: string
-  // Set when the coach auto-moved this day forward because it was missed —
-  // the date it moved FROM.
-  rescheduled_from: string | null
-  name: string
-  notes: string | null
-  week_index: number | null
-  status: string
-  created_by: string
-  session_id: number | null
-  exercises: PlannedExercise[]
-}
+export type { CalendarEntry, PlannedExercise, PlannedWorkout, ProgramSummary } from '../../../shared/calendar'
 
 // The coach's declarative spec — resent verbatim for a refine turn.
 export interface ProgressionCurve {
@@ -272,19 +246,6 @@ export interface ProgramPreview {
   spec: ProgramSpec
   planned_workouts: PlannedWorkoutPreview[]
   created_routines: CreatedRoutinePreview[]
-}
-
-export interface ProgramSummary {
-  id: number
-  name: string
-  goal_text: string | null
-  coach_summary: string | null
-  objective_id: number | null
-  start_date: string | null
-  end_date: string | null
-  status: string
-  planned_count: number
-  completed_count: number
 }
 
 export interface FeedUrl {
