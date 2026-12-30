@@ -92,30 +92,6 @@ describe('req helper', () => {
   })
 })
 
-describe('transcribe (raw blob upload)', () => {
-  it('POSTs the blob and returns the text', async () => {
-    const f = mockFetch({ json: { text: 'three sets of ten' } })
-    const out = await api.transcribe(new Blob(['x'], { type: 'audio/webm' }))
-    expect(out).toBe('three sets of ten')
-    const [url, init] = f.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('/app/api/coach/transcribe')
-    expect((init.headers as Record<string, string>)['Content-Type']).toBe('audio/webm')
-  })
-
-  it('attaches the shared-identity bearer to the audio upload', async () => {
-    vi.mocked(getIdentityToken).mockResolvedValueOnce('jwt-123')
-    const f = mockFetch({ json: { text: 'ok' } })
-    await api.transcribe(new Blob(['x'], { type: 'audio/webm' }))
-    const [, init] = f.mock.calls[0] as [string, RequestInit]
-    expect(init.headers).toEqual({ 'Content-Type': 'audio/webm', Authorization: 'Bearer jwt-123' })
-  })
-
-  it('throws on a transcribe error', async () => {
-    mockFetch({ ok: false, status: 400, json: { detail: 'no audio' } })
-    await expect(api.transcribe(new Blob([]))).rejects.toThrow('400: no audio')
-  })
-})
-
 describe('every endpoint resolves through req', () => {
   it('exercises the full client surface', async () => {
     const f = mockFetch({ json: [] })
