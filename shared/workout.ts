@@ -10,8 +10,19 @@ export const WorkoutStart = z.object({
 });
 export type WorkoutStart = z.infer<typeof WorkoutStart>;
 
+export const SessionExerciseIn = TemplateCreate.shape.exercises.unwrap().element;
+export type SessionExerciseIn = z.infer<typeof SessionExerciseIn>;
+export const SessionExerciseUpdate = SessionExerciseIn.omit({ exercise_id: true }).extend({
+  order_index: Integer.optional(),
+});
+export type SessionExerciseUpdate = z.infer<typeof SessionExerciseUpdate>;
+export const SessionExerciseReorder = z.object({ exercise_ids: Integer.array().min(1) });
+export type SessionExerciseReorder = z.infer<typeof SessionExerciseReorder>;
+export const SessionExerciseReplace = SessionExerciseIn.pick({ exercise_id: true });
+export type SessionExerciseReplace = z.infer<typeof SessionExerciseReplace>;
+
 const Flag = SettingsUpdate.shape.timer_sound.unwrap();
-const MeasurementInput = TemplateCreate.shape.exercises.unwrap().element.shape.target_weight;
+const MeasurementInput = SessionExerciseIn.shape.target_weight;
 export const SetUpdate = z.object({
   reps: Integer.nullish(),
   weight: MeasurementInput,

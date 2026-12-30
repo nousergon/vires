@@ -21,7 +21,8 @@ import type {
 import type { Settings } from '../../../shared/settings'
 import type {
   ActivityTemplate, LoadIntensity, LoadRegions, Recurrence,
-  SessionExercise, SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
+  SessionExercise, SessionExerciseIn, SessionExerciseReorder, SessionExerciseReplace, SessionExerciseUpdate,
+  SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
@@ -257,24 +258,12 @@ export const api = {
       body: body ? JSON.stringify(body) : undefined,
     }),
   deleteWorkout: (id: number) => req<void>(`/workouts/${id}`, { method: 'DELETE' }),
-  addWorkoutExercise: (sessionId: number, body: TemplateExerciseInput) =>
+  addWorkoutExercise: (sessionId: number, body: SessionExerciseIn) =>
     req<SessionExercise>(`/workouts/${sessionId}/exercises`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateWorkoutExercise: (
-    sessionId: number,
-    seId: number,
-    body: Partial<{
-      target_sets: number | null
-      target_reps: number | null
-      target_weight: number | null
-      target_duration_seconds: number | null
-      rest_seconds: number | null
-      notes: string | null
-      order_index: number
-    }>,
-  ) =>
+  updateWorkoutExercise: (sessionId: number, seId: number, body: SessionExerciseUpdate) =>
     req<SessionExercise>(`/workouts/${sessionId}/exercises/${seId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -282,7 +271,7 @@ export const api = {
   // Drag-and-drop reorder: `exercise_ids` is the FULL list of this session's
   // exercise ids in their new order; order_index is reassigned 0..n-1 in one
   // transaction (vs. N-1 pairwise swaps for an arbitrary drag distance).
-  reorderWorkoutExercises: (sessionId: number, exerciseIds: number[]) =>
+  reorderWorkoutExercises: (sessionId: number, exerciseIds: SessionExerciseReorder['exercise_ids']) =>
     req<SessionExercise[]>(`/workouts/${sessionId}/exercises/reorder`, {
       method: 'PATCH',
       body: JSON.stringify({ exercise_ids: exerciseIds }),
@@ -291,7 +280,7 @@ export const api = {
     req<void>(`/workouts/${sessionId}/exercises/${seId}`, { method: 'DELETE' }),
   // Swap an exercise for another in place (same slot/position). Keeps the
   // set/rep/rest scheme; re-seeds fresh set rows for the new move.
-  replaceWorkoutExercise: (sessionId: number, seId: number, exerciseId: number) =>
+  replaceWorkoutExercise: (sessionId: number, seId: number, exerciseId: SessionExerciseReplace['exercise_id']) =>
     req<SessionExercise>(`/workouts/${sessionId}/exercises/${seId}/replace`, {
       method: 'POST',
       body: JSON.stringify({ exercise_id: exerciseId }),
