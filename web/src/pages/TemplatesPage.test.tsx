@@ -4,7 +4,7 @@ import {
   renderWithProviders,
   SETTINGS,
   makeBrief,
-  makeHit,
+  makeExercise,
   makeTemplate,
   makeTemplateSummary,
 } from '../test/utils'
@@ -32,7 +32,7 @@ describe('TemplatesPage', () => {
 
   it('creates a new routine with an exercise', async () => {
     vi.spyOn(api, 'listTemplates').mockResolvedValue([])
-    vi.spyOn(api, 'searchExercises').mockResolvedValue([makeHit({ id: 5, name: 'Squat', equipment: 'barbell' })])
+    vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 5, name: 'Squat', equipment: 'barbell' })])
     const create = vi.spyOn(api, 'createTemplate').mockResolvedValue(makeTemplate({ id: 2, name: 'Lower' }))
     renderWithProviders(<TemplatesPage />)
     fireEvent.click(await screen.findByText('New'))

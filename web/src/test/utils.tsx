@@ -8,7 +8,6 @@ import type {
   Exercise,
   ExerciseBrief,
   Objective,
-  SearchHit,
   SessionExercise,
   SetEntry,
   Settings,
@@ -102,10 +101,6 @@ export function makeExercise(over: Partial<Exercise> = {}): Exercise {
     aliases: [],
     ...over,
   }
-}
-
-export function makeHit(over: Partial<Exercise> = {}, score = 0.9): SearchHit {
-  return { exercise: makeExercise(over), score }
 }
 
 export function makeSet(over: Partial<SetEntry> = {}): SetEntry {

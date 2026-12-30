@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { exercisesKey, search, useExercises } from '../lib/exerciseSearch'
 import { api, type Exercise, type ExerciseBrief, type ExerciseSuggestion } from '../lib/api'
 import { reportWriteFailure } from '../lib/writeFailure'
 import { Sheet, Spinner } from './ui'
@@ -21,20 +22,14 @@ export default function ReplaceExerciseSheet({
   onReplace: (ex: ExerciseBrief) => void
 }) {
   const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
+  const text = q.trim()
   const [creating, setCreating] = useState(false)
   const qc = useQueryClient()
-
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(q.trim()), 250)
-    return () => clearTimeout(id)
-  }, [q])
 
   // Reset the search box each time the sheet re-opens.
   useEffect(() => {
     if (open) {
       setQ('')
-      setDebounced('')
     }
   }, [open])
 
@@ -44,11 +39,8 @@ export default function ReplaceExerciseSheet({
     enabled: open,
   })
 
-  const { data: hits = [], isFetching } = useQuery({
-    queryKey: ['exerciseSearch', debounced, 6],
-    queryFn: () => api.searchExercises(debounced, 6),
-    enabled: open && debounced.length > 0,
-  })
+  const { data, isPending, isError } = useExercises(open)
+  const hits = data ? search(data, text).slice(0, 6) : []
 
   function pick(ex: ExerciseBrief) {
     onReplace(ex)
@@ -64,42 +56,30 @@ export default function ReplaceExerciseSheet({
     movement_pattern: ex.movement_pattern,
   })
 
-  // Search never returns an empty list for a plausible query — it is a hybrid
-  // BM25 + vector retriever, so "hanging knee raise" ranks Hanging Leg Raise,
-  // Bent-Knee Hip Raise and Knee/Hip Raise On Parallel Bars rather than
-  // nothing. The "No matches" empty state this replaces was therefore almost
-  // unreachable, and without a create path the sheet was a DEAD END for any
-  // move outside the 873-exercise seed catalog: plausible-but-wrong results,
-  // an "add new" affordance that existed only in the add-exercise picker, and
-  // no way to reach it without backing out of the swap entirely. Reported
-  // 2026-08-03 trying to swap Hanging Leg Raise for a Hanging Knee Raise,
-  // which the catalog does not contain. Mirrors ExercisePicker's create
-  // affordance rather than inventing a second one; `force: false` keeps the
-  // server's exact-duplicate guard, and an exact duplicate is simply used.
   async function createAndUse() {
-    const name = debounced
+    const name = text
     setCreating(true)
     try {
       const res = await api.createExercise({ name, force: false })
       const chosen = res.created && res.exercise ? res.exercise : res.duplicate_of
       if (!chosen) {
-        reportWriteFailure(`add “${name}”`, new Error('the server returned no exercise'))
+        reportWriteFailure('add exercise', new Error('the server returned no exercise'))
         return
       }
-      qc.invalidateQueries({ queryKey: ['exerciseSearch'] })
+      qc.invalidateQueries({ queryKey: exercisesKey })
       pick(brief(chosen))
-    } catch (err) {
-      reportWriteFailure(`add “${name}”`, err)
+    } catch {
+      reportWriteFailure('add exercise', new Error('ReplaceExerciseSheet.createAndUse'))
     } finally {
       setCreating(false)
     }
   }
 
-  const searching = debounced.length > 0
-  const results = hits.filter((h) => h.exercise.id !== exercise.id)
+  const searching = text.length > 0
+  const results = hits.filter((ex) => ex.id !== exercise.id)
   // An exact name match means it already exists; offering "add it" there would
   // only produce the server's duplicate prompt.
-  const exactMatch = hits.some((h) => h.exercise.name.toLowerCase() === debounced.toLowerCase())
+  const exactMatch = hits.some((ex) => ex.name.toLowerCase() === text.toLowerCase())
 
   return (
     <Sheet open={open} onClose={onClose} title={`Replace ${exercise.name}`}>
@@ -125,17 +105,19 @@ export default function ReplaceExerciseSheet({
 
       {searching ? (
         <>
-          {isFetching && <Spinner />}
+          {isPending && <Spinner />}
+          {isError && !data && <p>Could not load exercises</p>}
+          {text && data && hits.length === 0 && <p>No matches</p>}
           <ul className="mt-3 space-y-1">
-            {results.map((h) => (
-              <li key={h.exercise.id}>
+            {results.map((ex) => (
+              <li key={ex.id}>
                 <button
-                  onClick={() => pick(h.exercise)}
+                  onClick={() => pick(ex)}
                   className="w-full rounded-xl px-3 py-3 text-left hover:bg-slate-800"
                 >
-                  <div className="font-medium text-slate-100">{h.exercise.name}</div>
+                  <div className="font-medium text-slate-100">{ex.name}</div>
                   <div className="text-xs text-slate-400">
-                    {[h.exercise.primary_muscles?.join(', '), h.exercise.equipment]
+                    {[ex.primary_muscles?.join(', '), ex.equipment]
                       .filter(Boolean)
                       .join(' · ')}
                   </div>
@@ -143,13 +125,13 @@ export default function ReplaceExerciseSheet({
               </li>
             ))}
           </ul>
-          {!isFetching && !exactMatch && (
+          {data && !exactMatch && (
             <button
               disabled={creating}
               onClick={createAndUse}
               className="mt-3 w-full rounded-xl border border-dashed border-slate-600 px-3 py-3 text-left text-slate-300 hover:bg-slate-800 disabled:opacity-40"
             >
-              ➕ Add <span className="font-semibold">“{debounced}”</span> and use it here
+              ➕ Add <span className="font-semibold">“{text}”</span> and use it here
             </button>
           )}
         </>
