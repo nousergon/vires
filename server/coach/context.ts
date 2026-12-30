@@ -195,7 +195,8 @@ export function coachContext({ db, now }: Outside) {
         ?.map((token) => `"${token}"*`)
         .join(' OR ');
       if (!query) continue;
-      for (const hit of Candidate.array().parse(search.all(owner.user, owner.tenant, query, name))) {
+      for (const choice of search.all(owner.user, owner.tenant, query, name)) {
+        const hit = Candidate.parse(choice);
         const status = check(hit);
         if (status === 'block') continue;
         const { secondary_muscles: _, ...candidate } = hit;

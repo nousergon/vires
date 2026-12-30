@@ -17,7 +17,7 @@ import { exercises } from './routes/exercises.ts';
 import { goals } from './routes/goals.ts';
 import { limits } from './routes/limits.ts';
 import { me } from './routes/me.ts';
-import { plan } from './routes/plan.ts';
+import { plan, programs } from './routes/plan.ts';
 import { records } from './routes/records.ts';
 import { routines } from './routes/routines.ts';
 import { settings } from './routes/settings.ts';
@@ -27,7 +27,7 @@ import { workouts } from './routes/workouts.ts';
 export type Outside = { db: Database; now: () => Date; askModel?: AskModel };
 
 /** One line per part of the app. Each file in `routes` answers at the addresses of the Python server. */
-const parts = [me, settings, limits, exercises, routines, goals, workouts, records, calendar, plan, coach];
+const parts = [me, settings, limits, exercises, routines, goals, workouts, records, calendar, plan, programs, coach];
 
 /** What this program is: its version, and the folder with the built screens that belong to it. */
 export type Program = { version: string; webFolder: string };
