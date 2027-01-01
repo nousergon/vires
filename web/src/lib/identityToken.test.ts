@@ -113,6 +113,33 @@ describe('getIdentityToken', () => {
     expect(owner()).toBeNull()
   })
 
+  it.each([
+    ['a token', () => Response.json({ token: signInToken() })],
+    ['a no', () => new Response(null, { status: 401 })],
+    ['a failure', () => new Response(null, { status: 503 })],
+  ])('%s that was asked for before a sign-out undoes it, or the next sign-in', async (_, late) => {
+    let answer!: (res: Response) => void
+    const f = vi.fn().mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)))
+    vi.stubGlobal('fetch', f)
+    const before = getIdentityToken()
+    clearIdentityToken()
+    const token = signInToken(undefined, 'bob')
+    f.mockResolvedValue(Response.json({ token }))
+    expect(await getIdentityToken()).toBe(token)
+
+    answer(late())
+    await expect(before).rejects.toThrow()
+    expect(owner()).toBe('bob')
+    expect(await getIdentityToken()).toBe(token)
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('calls at the same time ask more than once, so an older answer can come last', async () => {
+    const f = mockTokenFetch(signInToken())
+    await Promise.all([getIdentityToken(), getIdentityToken()])
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
   it('clearIdentityToken drops both the cache and the backoff', async () => {
     const f = vi.fn().mockResolvedValue({ ok: false, status: 401 } as Response)
     vi.stubGlobal('fetch', f)

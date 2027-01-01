@@ -13,7 +13,7 @@ it('the phone forgets whose it is, or keeps the person before', () => {
   expect(owner()).toBeNull()
 })
 
-it('a full phone stops the sign-in, or stays with the person before', () => {
+it("a full phone stops the sign-in, stays with the person before, or stores sets as anyone's", () => {
   setOwner('ann')
   vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
     throw new DOMException('full', 'QuotaExceededError')
@@ -21,5 +21,8 @@ it('a full phone stops the sign-in, or stays with the person before', () => {
   setOwner('ann')
   expect(owner()).toBe('ann')
   setOwner('bob')
+  expect(owner()).toBe('bob')
+  expect(localStorage.getItem('vires.owner')).toBeNull() // the other tabs load again
+  clearOwner()
   expect(owner()).toBeNull()
 })

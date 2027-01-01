@@ -2,10 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { logSetOfflineFirst, drainQueue } from './setSync'
 import { enqueue, listPending, type PendingSet, type QueueBackend } from './setQueue'
 import { api } from './api'
-import { getIdentityToken } from './identityToken'
+import { clearIdentityToken } from './identityToken'
 import { owner, setOwner } from './owner'
-
-vi.mock('./identityToken', () => ({ getIdentityToken: vi.fn() }))
+import { signInToken, stubFetch } from '../test/utils'
 
 function memBackend(): QueueBackend {
   const map = new Map<string, PendingSet>()
@@ -29,9 +28,12 @@ const count = async (from: QueueBackend) => (await listPending(from)).length
 beforeEach(() => {
   backend = memBackend()
   setOnline(true)
-  vi.mocked(getIdentityToken).mockReset().mockResolvedValue('token')
+  clearIdentityToken()
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('newUuid fallback (no crypto.randomUUID)', () => {
   it('uses crypto.getRandomValues, never Math.random, when randomUUID is absent', async () => {
@@ -166,25 +168,21 @@ describe('sending the sets that wait', () => {
   it("a set goes out with a new token that is another person's", async () => {
     setOwner('ann')
     await waitingSet()
-    vi.mocked(getIdentityToken).mockImplementation(async () => {
-      setOwner('bob')
-      return 'token'
-    })
-    const logSet = vi.spyOn(api, 'logSet')
-    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 0 })
-    expect(logSet).not.toHaveBeenCalled()
-  })
-
-  it('an ended session no longer leads to the sign-in page', async () => {
-    setOwner('ann')
     await waitingSet()
-    vi.mocked(getIdentityToken).mockImplementation(async () => {
-      localStorage.clear()
-      return null
-    })
-    const logSet = vi.spyOn(api, 'logSet').mockRejectedValue(new Error('401: Not signed in'))
-    await drainQueue(backend)
-    expect(logSet).toHaveBeenCalledTimes(1)
+    const bob = async () => Response.json({ token: signInToken(undefined, 'bob') })
+    const server = stubFetch(async () => Response.json({ id: 1 }), bob)
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 0 })
+
+    clearIdentityToken()
+    setOwner('ann')
+    expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(true)
+    expect(owner()).toBe('bob')
+    expect(server).not.toHaveBeenCalled()
+
+    clearIdentityToken()
+    stubFetch(server)
+    setOwner('ann')
+    expect(await drainQueue(backend)).toEqual({ sent: 3, waiting: 0 })
   })
 
   it('a set from before this change is lost, or waits for the next time', async () => {
@@ -192,11 +190,7 @@ describe('sending the sets that wait', () => {
       ({ clientUuid: id, sessionId: 1, seId: 2, body: { client_uuid: id }, enqueuedAt: 1 })
     await enqueue(old('a'), backend)
     await enqueue(old('b'), backend)
-    vi.mocked(getIdentityToken).mockRejectedValueOnce(new Error('no answer')).mockImplementation(async () => {
-      setOwner('ann')
-      return 'token'
-    })
-    vi.spyOn(api, 'logSet').mockResolvedValue({ id: 1 } as never)
+    stubFetch(async () => Response.json({ id: 1 }))
     expect(await drainQueue(backend)).toEqual({ sent: 2, waiting: 0 })
     expect(owner()).toBe('ann')
   })

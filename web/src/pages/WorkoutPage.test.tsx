@@ -163,6 +163,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
           done: false,
           client_uuid: expect.any(String),
         }),
+        null, // nobody on record
       ),
     )
   })

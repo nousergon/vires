@@ -5,7 +5,6 @@
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
-import { getIdentityToken } from './identityToken'
 import { owner } from './owner'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
 
@@ -68,7 +67,7 @@ export async function logSetOfflineFirst(
   )
   if (online()) {
     try {
-      const set = await api.logSet(sessionId, seId, entry.body)
+      const set = await api.logSet(sessionId, seId, entry.body, entry.owner)
       if (stored) await remove(clientUuid, backend)
       return { queued: false, set }
     } catch {
@@ -87,13 +86,10 @@ export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number
   if (!online()) return { sent: 0, waiting: sets.length }
   let sent = 0
   for (const { clientUuid, sessionId, seId, body } of sets) {
-    // A new token can be another person's, so it comes before the look at the owner.
-    const token = await getIdentityToken().catch(() => undefined)
     from ??= owner()
-    // After a clear no there is no owner, and logSet goes to the sign-in page without sending.
-    if (token !== null && owner() !== from) break
+    if (owner() !== from) break
     try {
-      await api.logSet(sessionId, seId, body)
+      await api.logSet(sessionId, seId, body, from)
       await remove(clientUuid, backend)
       sent++
     } catch {
