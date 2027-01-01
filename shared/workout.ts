@@ -10,6 +10,14 @@ export const WorkoutStart = z.object({
 });
 export type WorkoutStart = z.infer<typeof WorkoutStart>;
 
+const Rating = Integer.pipe(z.int().min(1).max(10)).nullish();
+export const WorkoutFinish = z.object({
+  energy_level: Rating,
+  workout_intensity: Rating,
+  challenge_level: Rating,
+});
+export type WorkoutFinish = z.infer<typeof WorkoutFinish>;
+
 export const SessionExerciseIn = TemplateCreate.shape.exercises.unwrap().element;
 export type SessionExerciseIn = z.infer<typeof SessionExerciseIn>;
 export const SessionExerciseUpdate = SessionExerciseIn.omit({ exercise_id: true }).extend({

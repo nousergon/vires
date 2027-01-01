@@ -139,6 +139,7 @@ test('an empty setting starts a server with a value that nobody chose', () => {
     VIRES_DEV_AUTH_BYPASS: 'false',
     VIRES_DEV_USER_ID: 'dev-user',
     VIRES_PORT: '8000',
+    VIRES_AUTOREGULATION_ENABLED: 't',
   };
   assert.equal(readConfig(good).port, 8000);
   for (const name of Object.keys(good)) assert.throws(() => readConfig({ ...good, [name]: '' }), CannotStart, name);

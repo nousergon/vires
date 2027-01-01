@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["server", "shared", "scripts", "test", "capacitor.config.ts"]
+  "include": ["server", "shared", "scripts", "test"]
 }

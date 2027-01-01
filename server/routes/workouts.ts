@@ -1,6 +1,7 @@
 import { Hono, type HonoRequest } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
+import { PlannedExercise, type PlannedWorkout } from '../../shared/calendar.ts';
 import { ExerciseBrief, ExercisePerformance } from '../../shared/exercise.ts';
 import { AilmentEpisode } from '../../shared/limits.ts';
 import { Integer } from '../../shared/routine.ts';
@@ -8,9 +9,14 @@ import * as shapes from '../../shared/workout.ts';
 import type { Outside } from '../app.ts';
 import type { Signed } from '../auth.ts';
 import { ailmentGate } from '../coach/context.ts';
+import type { Config } from '../config.ts';
 import { round } from '../core/round.ts';
+import { AUTOREG_LOOKAHEAD, autoregulate } from '../core/weights.ts';
 import { column, row, timestamp, transaction } from '../db.ts';
+import { log } from '../log.ts';
 import { activities } from './activities.ts';
+import { plannedWorkout } from './plan.ts';
+import { userSettings } from './settings.ts';
 
 const Limit = Integer.pipe(z.int().min(1).max(100));
 const Offset = Integer.pipe(z.int().min(0));
@@ -39,6 +45,7 @@ const Brief = ExerciseBrief.extend({
 });
 const Entry = shapes.SetEntry.extend({ is_warmup: column.flag, completed_at: Time.nullable() });
 const Previous = ExercisePerformance.omit({ sets: true }).extend({ id: z.int(), date: Time });
+const Upcoming = PlannedExercise.pick({ id: true, target_weight: true, target_duration_seconds: true });
 type Owner = Signed['Variables'];
 
 const Episode = AilmentEpisode.pick({ label: true, status: true, latest_severity: true });
@@ -52,7 +59,7 @@ async function json(req: HonoRequest) {
   });
 }
 
-export function workouts(outside: Outside) {
+export function workouts(outside: Outside, { autoregulation }: Config) {
   const { db, now } = outside;
   const owned = 'user_id = ? AND tenant_id = ?';
   const fields = 'id, session_type, name, started_at, ended_at, tags, energy_level, workout_intensity, challenge_level';
@@ -113,14 +120,38 @@ export function workouts(outside: Outside) {
   );
   const planned = db.prepare(`SELECT id, ${targets} FROM template_exercises
     WHERE template_id IN (SELECT id FROM workout_templates WHERE ${owned} AND id = ?) ORDER BY order_index`);
-  const start = db.prepare(`INSERT INTO workout_sessions (user_id, tenant_id, name, template_id, tags, started_at)
-    VALUES (?, ?, ?, ?, ?, ?)`);
+  const start = db.prepare(`INSERT INTO workout_sessions (user_id, tenant_id, name, template_id, tags,
+    started_at, planned_workout_id) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const scheduledWorkout = plannedWorkout(db);
+  const markStarted = db.prepare(`UPDATE planned_workouts SET status = 'completed', session_id = ?
+    WHERE ${owned} AND id = ?`);
   const addItem = row(
     db,
     Item,
     `INSERT INTO session_exercises (${targets}, session_id)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?, id FROM workout_sessions WHERE ${owned} AND id = ? RETURNING id, ${targets}`,
   );
+
+  const finish = db.prepare(`UPDATE workout_sessions SET ended_at = COALESCE(ended_at, ?),
+    energy_level = COALESCE(?, energy_level), workout_intensity = COALESCE(?, workout_intensity),
+    challenge_level = COALESCE(?, challenge_level) WHERE ${owned} AND id = ?`);
+  const { getOrCreate } = userSettings(outside);
+  const fulfilled = row(
+    db,
+    z.object({ program_id: z.int(), objective_id: z.int().nullable() }),
+    `SELECT program_id, objective_id FROM planned_workouts WHERE ${owned} AND program_id IS NOT NULL
+    AND id = (SELECT planned_workout_id FROM workout_sessions WHERE ${owned} AND id = ?)`,
+  );
+  // Only the same block of the season adapts.
+  const upcoming = db.prepare(`SELECT e.id, e.target_weight, e.target_duration_seconds
+    FROM planned_exercises e JOIN planned_workouts w ON w.id = e.planned_workout_id
+    WHERE ${owned} AND w.program_id = ? AND w.objective_id IS ? AND w.status = 'planned'
+      AND w.scheduled_date >= ? AND e.exercise_id = ? ORDER BY w.scheduled_date, e.id LIMIT ?`);
+  const adjust = db.prepare(`UPDATE planned_exercises SET target_weight = ?, target_duration_seconds = ?
+    WHERE id = ? AND planned_workout_id IN (SELECT id FROM planned_workouts WHERE ${owned})`);
+  const recordChange = db.prepare(`INSERT INTO plan_change_events
+    (user_id, tenant_id, program_id, session_id, source, "trigger", summary, detail, created_at)
+    VALUES (?, ?, ?, ?, 'autoregulation', 'performance', ?, ?, ?)`);
 
   const whichItem = `session_id IN (${session}) AND id = ?`;
   const slot = `SELECT id FROM session_exercises WHERE ${whichItem}`;
@@ -229,7 +260,7 @@ export function workouts(outside: Outside) {
     return { ...fields, exercises, activity: activity(...key) ?? null };
   }
 
-  function startWorkout(owner: Owner, body: shapes.WorkoutStart) {
+  function startWorkout(owner: Owner, body: shapes.WorkoutStart, scheduled?: PlannedWorkout) {
     const { user, tenant } = owner;
     const { flags, blocked, check } = ailmentGate(Episode.array().parse(checkIns.all(user, tenant)));
     if (blocked.length) {
@@ -240,17 +271,20 @@ export function workouts(outside: Outside) {
     }
     const template = body.template_id ?? null;
     let name = body.name ?? null;
-    if (template !== null) {
+    if (template !== null && !scheduled) {
       const found = routine(user, tenant, template);
       if (!found) throw new HTTPException(404, { message: 'Template not found' });
       name ||= found.name;
     }
     const time = timestamp(now());
-    const id = Number(start.run(user, tenant, name, template, JSON.stringify(body.tags ?? []), time).lastInsertRowid);
-    if (template === null) return detail(owner, id);
+    const tags = JSON.stringify(body.tags ?? []);
+    const id = Number(start.run(user, tenant, name, template, tags, time, scheduled?.id ?? null).lastInsertRowid);
+    const prescribed = scheduled
+      ? scheduled.exercises.map(({ exercise, ...item }) => ({ ...item, exercise_id: exercise.id }))
+      : Item.array().parse(planned.all(user, tenant, template));
 
     const warnings = flags.map(({ label, latest_severity }) => `${label} at ${latest_severity}/10`).join('; ');
-    for (const item of Item.array().parse(planned.all(user, tenant, template))) {
+    for (const item of prescribed) {
       const move = exercise(user, tenant, item.exercise_id);
       if (!move) throw new HTTPException(404, { message: 'Exercise not found' });
       let { notes, target_weight } = item;
@@ -263,19 +297,26 @@ export function workouts(outside: Outside) {
     }
 
     const workout = detail(owner, id);
-    for (const item of workout.exercises) seedSets(owner, id, item, time);
+    for (const item of workout.exercises) seedSets(owner, id, item, time, scheduled !== undefined);
     return workout;
   }
 
-  function seedSets({ user, tenant }: Owner, id: number, item: shapes.SessionExercise, time = timestamp(now())) {
-    const history = item.previous_performance?.sets ?? [];
+  /** A plan already has this week's step up, so its first sets don't look at the last time. */
+  function seedSets(
+    { user, tenant }: Owner,
+    id: number,
+    item: shapes.SessionExercise,
+    time = timestamp(now()),
+    fromPlan = false,
+  ) {
+    const history = fromPlan ? [] : (item.previous_performance?.sets ?? []);
     const timed = item.exercise.is_timed;
     for (let i = 0; i < (item.target_sets ?? 0); i++) {
       const last = history[i] ?? history.at(-1);
       const entry = addSet(
         i + 1,
         timed ? null : last?.reps || item.target_reps,
-        last?.weight ?? item.target_weight,
+        fromPlan && timed ? null : (last?.weight ?? item.target_weight),
         null,
         timed ? item.target_duration_seconds : null,
         0,
@@ -293,6 +334,36 @@ export function workouts(outside: Outside) {
     return item;
   }
 
+  function adaptPlan(owner: Owner, workout: shapes.WorkoutSession) {
+    const { user, tenant } = owner;
+    const day = fulfilled(user, tenant, user, tenant, workout.id);
+    if (!day) return;
+    const unit = getOrCreate(owner).weight_unit;
+    const time = timestamp(now());
+    const today = time.slice(0, 10);
+    const adjustments = [];
+    for (const { exercise, sets, ...targets } of workout.exercises) {
+      const next = Upcoming.array().parse(
+        upcoming.all(user, tenant, day.program_id, day.objective_id, today, exercise.id, AUTOREG_LOOKAHEAD),
+      );
+      const performed = sets.map((set) => ({ ...set, completed: set.completed_at !== null && !set.is_warmup }));
+      const done = { ...targets, is_timed: exercise.is_timed, sets: performed };
+      const { planned_after, ...adjustment } = autoregulate(done, unit, next);
+      let occurrences_adjusted = 0;
+      for (const [index, { id }] of next.entries()) {
+        const after = planned_after[index];
+        if (!after?.changed) continue;
+        adjust.run(after.target_weight, after.target_duration_seconds, id, user, tenant);
+        occurrences_adjusted++;
+      }
+      if (occurrences_adjusted) adjustments.push({ exercise_id: exercise.id, ...adjustment, occurrences_adjusted });
+    }
+    if (!adjustments.length) return;
+    const up = adjustments.filter(({ verdict }) => verdict === 'progress').length;
+    const summary = `Autoregulated ${adjustments.length} exercise(s) from your last session (${up} up, ${adjustments.length - up} down).`;
+    recordChange.run(user, tenant, day.program_id, workout.id, summary, JSON.stringify({ adjustments }), time);
+  }
+
   return new Hono<Signed>()
     .route('/', activities(outside, detail, json))
     .post('/workouts', async (c) => {
@@ -301,6 +372,45 @@ export function workouts(outside: Outside) {
         transaction(db, () => startWorkout(c.var, body)),
         201,
       );
+    })
+    .post('/plan/planned/:id/start', (c) => {
+      const id = Integer.parse(c.req.param('id'));
+      const started = transaction(db, () => {
+        const scheduled = scheduledWorkout(c.var, id);
+        if (scheduled.session_id !== null) return detail(c.var, scheduled.session_id);
+        const { name, template_id } = scheduled;
+        const workout = startWorkout(c.var, { name, template_id }, scheduled);
+        markStarted.run(workout.id, c.var.user, c.var.tenant, id);
+        return workout;
+      });
+      return c.json(started, 201);
+    })
+    .post('/workouts/:id/finish', async (c) => {
+      const id = Integer.parse(c.req.param('id'));
+      const body = shapes.WorkoutFinish.nullable().parse((await c.req.text()) ? await json(c.req) : null);
+      const { workout, first } = transaction(db, () => {
+        const first = detail(c.var, id).ended_at === null;
+        finish.run(
+          timestamp(now()),
+          body?.energy_level ?? null,
+          body?.workout_intensity ?? null,
+          body?.challenge_level ?? null,
+          c.var.user,
+          c.var.tenant,
+          id,
+        );
+        return { workout: detail(c.var, id), first };
+      });
+      if (first && autoregulation) {
+        try {
+          transaction(db, () => adaptPlan(c.var, workout));
+        } catch (error) {
+          // The workout is saved. Only the kind and the place: a message can hold what someone recorded.
+          const { name, stack } = error instanceof Error ? error : { name: 'unknown', stack: '' };
+          log('plan not adapted', { error: name, at: stack?.match(/^ {4}at .+$/m)?.[0].trim() ?? '' });
+        }
+      }
+      return c.json(workout);
     })
     .post(exercisesPath, async (c) => {
       const body = shapes.SessionExerciseIn.parse(await json(c.req));
