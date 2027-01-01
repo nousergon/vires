@@ -4,7 +4,7 @@ import { api, type WorkoutPreview } from '../../lib/api'
 import { makeBrief, makeSession, renderWithProviders } from '../../test/utils'
 import { DaySheet } from './DaySheet'
 
-vi.mock('../../lib/identityToken', () => ({ getIdentityToken: async () => null }))
+vi.mock('../../lib/identityToken', () => ({ getIdentityToken: async () => 'jwt-123' }))
 
 const today = '2028-05-09'
 const tomorrow = '2028-05-10'

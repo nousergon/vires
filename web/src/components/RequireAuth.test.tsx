@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, render, waitFor } from '@testing-library/react'
+import { act, screen, render, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import RequireAuth from './RequireAuth'
 import { api } from '../lib/api'
+import { clearIdentityToken } from '../lib/identityToken'
+import { stubFetch } from '../test/utils'
 
-beforeEach(() => vi.restoreAllMocks())
+beforeEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  clearIdentityToken()
+})
 
 function LoginPageStub() {
   const location = useLocation()
@@ -16,7 +22,7 @@ function renderGuarded(initialEntry = '/train') {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
@@ -33,6 +39,7 @@ function renderGuarded(initialEntry = '/train') {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return qc
 }
 
 describe('RequireAuth', () => {
@@ -50,6 +57,19 @@ describe('RequireAuth', () => {
     vi.spyOn(api, 'getMe').mockRejectedValue(new Error('401: Not authenticated'))
     renderGuarded()
     await waitFor(() => expect(screen.getByText('Login page')).toBeInTheDocument())
+    expect(screen.queryByText('Protected train page')).not.toBeInTheDocument()
+  })
+
+  it('a person who was known stays on the screen', async () => {
+    const answer = async () => Response.json({ email: 'brian@example.com', display_name: null, is_admin: true })
+    stubFetch(answer)
+    const qc = renderGuarded()
+    expect(await screen.findByText('Protected train page')).toBeInTheDocument()
+
+    clearIdentityToken() // as when it runs out
+    stubFetch(answer, async () => new Response(null, { status: 401 }))
+    await act(() => qc.invalidateQueries({ queryKey: ['me'] }))
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
     expect(screen.queryByText('Protected train page')).not.toBeInTheDocument()
   })
 
