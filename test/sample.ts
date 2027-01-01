@@ -7,7 +7,6 @@ import { readConfig } from '../server/config.ts';
 import type { Database } from '../server/db.ts';
 
 const SIGN_IN = 'https://sign-in.example';
-const config = readConfig({ VIRES_AUTH_BASE_URL: SIGN_IN });
 const pair = await generateKeyPair('EdDSA');
 const key = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), alg: 'EdDSA' }] });
 
@@ -32,7 +31,8 @@ export function token(
 }
 
 /** Asks the app as a signed-in user, the way the screens do. */
-export function sampleApp(outside: Partial<Outside> = {}, keys: JWTVerifyGetKey = key) {
+export function sampleApp(outside: Partial<Outside> = {}, keys: JWTVerifyGetKey = key, settings = {}) {
+  const config = readConfig({ VIRES_AUTH_BASE_URL: SIGN_IN, ...settings });
   const program = { version: '1.2.3', webFolder: resolve('web') };
   const { db = sampleDatabase(), now = () => new Date('2028-05-10T09:00:00Z') } = outside;
   const app = createApp(config, { ...outside, db, now }, program, keys);

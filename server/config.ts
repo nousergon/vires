@@ -13,6 +13,10 @@ const Environment = z.object({
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
   VIRES_COACH_PROMPT_PATH: z.string().optional(),
+  /** Whether a finished workout adapts the plan. The words are the ones that Python's settings take. */
+  VIRES_AUTOREGULATION_ENABLED: z
+    .stringbool({ truthy: ['1', 'true', 't', 'yes', 'y', 'on'], falsy: ['0', 'false', 'f', 'no', 'n', 'off'] })
+    .default(true),
   VIRES_ROUTER_URL: z.preprocess(
     (value) => (typeof value === 'string' ? value.trim() || undefined : value),
     z
@@ -35,6 +39,7 @@ export type Config = {
   databaseFile: string;
   signIn: SignInService | { skippedAs: string };
   coachPromptPath: string | undefined;
+  autoregulation: boolean;
   router: { url: string; group: string; keyFile: string } | undefined;
   port: number;
 };
@@ -48,6 +53,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     databaseFile: read.VIRES_DATABASE_URL.slice('sqlite:///'.length),
     signIn: signIn(read),
     coachPromptPath: read.VIRES_COACH_PROMPT_PATH,
+    autoregulation: read.VIRES_AUTOREGULATION_ENABLED,
     port: read.VIRES_PORT,
   };
 }
