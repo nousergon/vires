@@ -19,7 +19,7 @@ What you expected to happen instead.
 
 **Environment**
 - vires version / commit: <!-- git commit or deployed build id -->
-- Client: <!-- web browser + version, or installed PWA/Capacitor build -->
+- Client: <!-- web browser + version, or the installed app -->
 - Backend: <!-- self-hosted / deployed, Python version if self-hosted -->
 - OS: <!-- macOS / Linux / Windows / iOS / Android + version -->
 
