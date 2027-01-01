@@ -10,7 +10,11 @@ type Context = ReturnType<ReturnType<typeof coachContext>>;
 type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 const schemaForModel = z.toJSONSchema(Plan.options[0]);
 const workoutSchema = z.toJSONSchema(WorkoutSpec);
-export type AskModel = (messages: Message[], schema: typeof schemaForModel | typeof workoutSchema) => Promise<unknown>;
+export type AskModel = (
+  messages: Message[],
+  schema: typeof schemaForModel | typeof workoutSchema,
+  kind: 'plan' | 'workout',
+) => Promise<unknown>;
 
 export function unavailable() {
   return new HTTPException(503, { message: 'The coach is not available' });
@@ -179,7 +183,7 @@ export async function ask(
   for (let attempt = 0; attempt < 2; attempt++) {
     let answer: unknown;
     try {
-      answer = await askModel(messages, single ? workoutSchema : schemaForModel);
+      answer = await askModel(messages, single ? workoutSchema : schemaForModel, kind);
     } catch (error) {
       if (error instanceof HTTPException && error.status === 503) throw unavailable();
       break;

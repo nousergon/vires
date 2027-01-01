@@ -64,7 +64,7 @@ async function coach(t: TestContext, reply: RequestListener) {
   });
   assert.ok(config);
   const request = sampleApp({ askModel: router(config) });
-  return () => request(generate, post);
+  return (path = generate, init = post) => request(path, init);
 }
 
 for (const [status, attempts] of [
@@ -125,6 +125,33 @@ test('a lost connection repeats the same authenticated plan request once', { tim
   assert.equal(body.response_format.type, 'json_schema');
   assert.ok(body.response_format.json_schema.schema.properties.phases);
 });
+
+for (const [kind, path, fields, answer] of [
+  ['plan', generate, {}, plan],
+  ['plan', generate, { prior_spec: plan }, plan],
+  [
+    'workout',
+    '/app/api/coach/workout',
+    { date: '2028-05-15' },
+    { name: 'Single', reason: 'Easy day.', exercises: [{ exercise_id: 1, sets: 3, reps: 5, rest_seconds: 60 }] },
+  ],
+] as const) {
+  const title = 'prior_spec' in fields ? 'changed plan' : kind;
+  test(`every attempt at a ${title} names its cost and leaves room for the answer`, { timeout: 5_000 }, async (t) => {
+    const calls: unknown[] = [];
+    const ask = await coach(t, async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      calls.push([req.headers['krepis-call-site'], JSON.parse(body).reasoning_effort]);
+      // Lose the first connection, then cut the answer off so that the coach asks for a correction.
+      if (calls.length === 1) return req.socket.destroy();
+      res.end(completion(answer, calls.length === 2 ? 'length' : 'stop'));
+    });
+    const body = JSON.stringify({ message: 'Private request', ...fields });
+    assert.equal((await ask(path, { method: 'POST', body })).status, 200);
+    assert.deepEqual(calls, Array(3).fill([`vires coach ${kind}`, 'low']));
+  });
+}
 
 test('a usable plan marked as cut off gets one correction and then a 502', async (t) => {
   let calls = 0;
