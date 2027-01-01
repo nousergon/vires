@@ -6,42 +6,54 @@
 // as `Authorization: Bearer` on every /api call. Cached until shortly before
 // expiry; refreshed off the still-live session cookie.
 
+import { decodeJwt } from 'jose'
 import { AUTH_URL } from './authClient'
 
-let cached: { value: string; exp: number } | null = null
-let failedAt = 0
+interface Answer {
+  token: Promise<string | null>
+  /** When to ask again. Until the service has answered, everyone waits for the same answer. */
+  until: number
+}
+let answer: Answer | null = null
 
 // Refresh when less than a minute of validity remains — a token that expires
 // mid-request is a pointless 401 round-trip.
 const REFRESH_MARGIN_MS = 60_000
 // After a failed mint (not signed in to the shared service, or it's
-// unreachable), don't re-probe on every single API call — the caller just
-// sends the request without a bearer and gets the 401 it deserves.
+// unreachable), don't re-probe on every single API call: until then, each
+// caller gets the same "no" or the same failure.
 const RETRY_BACKOFF_MS = 30_000
 
-export async function getIdentityToken(): Promise<string | null> {
-  const now = Date.now()
-  if (cached && cached.exp * 1000 - now > REFRESH_MARGIN_MS) return cached.value
-  if (now - failedAt < RETRY_BACKOFF_MS) return null
-  try {
-    const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
-    if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
-    const { token } = (await res.json()) as { token: string }
-    const exp = (JSON.parse(atob(token.split('.')[1])) as { exp: number }).exp
-    cached = { value: token, exp }
-    return token
-  } catch {
-    // Swallowed by design: "no shared session" is an expected state, not an
-    // error — the caller sends the request without a bearer and the backend's
-    // 401 decides. Recorded via the 30s backoff + the eventual 401 redirect
-    // to /login.
-    cached = null
-    failedAt = now
-    return null
+/** The token, or `null` if the service clearly says that nobody is signed in (401). Anything else throws. */
+export function getIdentityToken(): Promise<string | null> {
+  if (answer && Date.now() < answer.until) return answer.token
+  const asked: Answer = { token: mint(), until: Infinity }
+  answer = asked
+  const backOff = () => {
+    asked.until = Date.now() + RETRY_BACKOFF_MS
   }
+  asked.token.then((token) => {
+    if (token === null) backOff()
+    else asked.until = expiry(token) - REFRESH_MARGIN_MS
+  }, backOff)
+  return asked.token
+}
+
+async function mint(): Promise<string | null> {
+  const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
+  const { token } = (await res.json()) as { token: string }
+  expiry(token) // throws if it can't be read
+  return token
+}
+
+function expiry(token: string): number {
+  const { exp } = decodeJwt(token)
+  if (typeof exp !== 'number') throw new Error('token without an expiry')
+  return exp * 1000
 }
 
 export function clearIdentityToken(): void {
-  cached = null
-  failedAt = 0
+  answer = null
 }

@@ -36,10 +36,18 @@ const BASE = '/app/api'
 // for a fresh visitor, and RequireAuth already redirects off that result).
 const AUTH_PROBE_PATH = '/auth/me'
 
+/** A 401 that says for certain that nobody is signed in. */
+export class SignedOutError extends Error {}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Shared-identity bearer — the sole auth path since the
   // phase-2 cutover retired the legacy vires_session cookie.
-  const token = await getIdentityToken()
+  let tokenFailed = false
+  const token = await getIdentityToken().catch(() => {
+    // Sent without a token all the same; a 401 then says nothing about the person.
+    tokenFailed = true
+    return null
+  })
   const res = await fetch(BASE + path, {
     ...init,
     headers: {
@@ -50,8 +58,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   // A session that expires mid-use anywhere else in the app forces
   // re-login — without this, every call site would need its own 401 check.
+  const signedOut = res.status === 401 && !tokenFailed
   if (
-    res.status === 401 &&
+    signedOut &&
     path !== AUTH_PROBE_PATH &&
     !location.pathname.startsWith('/app/login')
   ) {
@@ -64,7 +73,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`${res.status}: ${detail}`)
+    throw new (signedOut ? SignedOutError : Error)(`${res.status}: ${detail}`)
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
