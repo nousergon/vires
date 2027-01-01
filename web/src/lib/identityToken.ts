@@ -10,7 +10,7 @@ import { decodeJwt } from 'jose'
 import { AUTH_URL } from './authClient'
 
 let cached: { value: string; exp: number } | null = null
-// How the last try ended, if not with a token. Without an error it was a clear no.
+// How and when the last try ended, if not with a token. Without an error it was a clear no.
 let failed: { at: number; error?: Error } | null = null
 
 // Refresh when less than a minute of validity remains — a token that expires
@@ -32,7 +32,7 @@ export async function getIdentityToken(): Promise<string | null> {
     const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
     if (res.status === 401) {
       cached = null
-      failed = { at: now }
+      failed = { at: Date.now() }
       return null
     }
     if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
@@ -44,7 +44,7 @@ export async function getIdentityToken(): Promise<string | null> {
   } catch (cause) {
     const error = new Error('The sign-in service gave no usable answer', { cause })
     cached = null
-    failed = { at: now, error }
+    failed = { at: Date.now(), error }
     throw error
   }
 }

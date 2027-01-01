@@ -4,6 +4,14 @@ import { getIdentityToken, clearIdentityToken } from './identityToken'
 
 vi.mock('./authClient', () => ({ AUTH_URL: 'https://auth.example.com' }))
 
+/** The answer comes only after longer than the backoff, which must start at its end. */
+function slowly(answer: () => Promise<Response>) {
+  return vi.fn(() => {
+    vi.advanceTimersByTime(31_000)
+    return answer()
+  })
+}
+
 function mockTokenFetch(token: string) {
   const f = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ token }) } as Response)
   vi.stubGlobal('fetch', f)
@@ -44,7 +52,7 @@ describe('getIdentityToken', () => {
   })
 
   it('returns null and backs off when the service says no', async () => {
-    const f = vi.fn().mockResolvedValue({ ok: false, status: 401 } as Response)
+    const f = slowly(async () => new Response(null, { status: 401 }))
     vi.stubGlobal('fetch', f)
 
     expect(await getIdentityToken()).toBeNull()
@@ -63,7 +71,7 @@ describe('getIdentityToken', () => {
     ['a token that is no JWT', async () => Response.json({ token: 'x' })],
     ['a token whose expiry is no number', async () => Response.json({ token: signInToken('soon') })],
   ])('takes %s for a no', async (_, answer) => {
-    const f = vi.fn(answer)
+    const f = slowly(answer)
     vi.stubGlobal('fetch', f)
 
     await expect(getIdentityToken()).rejects.toThrow('no usable answer')
