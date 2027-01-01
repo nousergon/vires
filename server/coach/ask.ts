@@ -180,7 +180,8 @@ export async function ask(
     let answer: unknown;
     try {
       answer = await askModel(messages, single ? workoutSchema : schemaForModel);
-    } catch {
+    } catch (error) {
+      if (error instanceof HTTPException && error.status === 503) throw unavailable();
       break;
     }
     const result = form.safeParse(answer);
