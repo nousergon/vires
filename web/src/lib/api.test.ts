@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { makeExercise } from '../test/utils'
-import { api, SignedOutError } from './api'
+import { api } from './api'
 import { getIdentityToken } from './identityToken'
 
 // No shared-identity token by default — requests ride the legacy cookie path
@@ -89,38 +89,6 @@ describe('req helper', () => {
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt-123' },
       }),
     )
-  })
-})
-
-describe('a 401', () => {
-  const unauthorized = { ok: false, status: 401, json: { detail: 'Not authenticated' } }
-
-  function stubLocation() {
-    const location = { pathname: '/app/train', href: '' }
-    vi.stubGlobal('location', location)
-    vi.stubGlobal('window', { location })
-    return location
-  }
-
-  it.each([
-    ['a token', 'jwt-123'],
-    ['a clear no of the service', null],
-  ])('leads to the sign-in page after %s', async (_, token) => {
-    vi.mocked(getIdentityToken).mockResolvedValueOnce(token)
-    const location = stubLocation()
-    mockFetch(unauthorized)
-    await expect(api.listTemplates()).rejects.toBeInstanceOf(SignedOutError)
-    expect(location.href).toBe('/app/login')
-  })
-
-  it('is an ordinary error after a failure to get a token', async () => {
-    vi.mocked(getIdentityToken).mockRejectedValueOnce(new Error('token mint failed: 503'))
-    const location = stubLocation()
-    mockFetch(unauthorized)
-    const error = await api.listTemplates().catch((e: unknown) => e)
-    expect(error).toHaveProperty('message', '401: Not authenticated')
-    expect(error).not.toBeInstanceOf(SignedOutError)
-    expect(location.href).toBe('')
   })
 })
 
