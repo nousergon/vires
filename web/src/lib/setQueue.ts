@@ -10,9 +10,13 @@
 // logic runs on real IndexedDB in the browser AND on an in-memory backend under
 // Vitest/jsdom (which has no usable IndexedDB). Nothing here touches the DOM.
 
+import { owner } from './owner'
+
 export interface PendingSet {
   // Client-generated UUID — the primary key AND the server-side dedup key.
   clientUuid: string
+  // Who logged it (lib/owner.ts). A set that an earlier release stored has none.
+  owner?: string
   // Where the set belongs. Recorded at enqueue time from the live session.
   sessionId: number
   seId: number
@@ -93,10 +97,17 @@ export async function enqueue(
   await backend.put(entry)
 }
 
-export async function listPending(backend: QueueBackend = defaultBackend()): Promise<PendingSet[]> {
+/** The waiting sets of the current owner. A set without an owner counts as theirs: the server refuses it if it isn't. */
+export async function listPending(
+  backend: QueueBackend = defaultBackend(),
+): Promise<(Omit<PendingSet, 'owner'> & { owner: string | null })[]> {
   const all = await backend.getAll()
+  const current = owner()
   // Oldest first — replay in the order the user logged them.
-  return all.slice().sort((a, b) => a.enqueuedAt - b.enqueuedAt)
+  return all
+    .map((set) => ({ ...set, owner: set.owner ?? current }))
+    .filter((set) => set.owner === current)
+    .sort((a, b) => a.enqueuedAt - b.enqueuedAt)
 }
 
 export async function remove(

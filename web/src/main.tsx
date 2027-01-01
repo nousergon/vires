@@ -5,9 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App.tsx'
 import { canonicalRedirect } from './lib/canonicalHost'
+import { OWNER_KEY } from './lib/owner'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
+})
+
+// Someone signed in or out in another tab: this one still shows the person before, and holds their token.
+window.addEventListener('storage', ({ key }) => {
+  if (key === OWNER_KEY) window.location.reload()
 })
 
 const redirectTo = canonicalRedirect(window.location)

@@ -8,10 +8,13 @@
 
 import { decodeJwt } from 'jose'
 import { AUTH_URL } from './authClient'
+import { clearOwner, setOwner } from './owner'
 
 let cached: { value: string; exp: number } | null = null
 // How and when the last try ended, if not with a token. Without an error it was a clear no.
 let failed: { at: number; error?: Error } | null = null
+// Ends the requests under way at a sign-out: a late answer would undo it.
+let requests = new AbortController()
 
 // Refresh when less than a minute of validity remains — a token that expires
 // mid-request is a pointless 401 round-trip.
@@ -28,21 +31,28 @@ export async function getIdentityToken(): Promise<string | null> {
     if (failed.error) throw failed.error
     return null
   }
+  const { signal } = requests
   try {
-    const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include' })
+    const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include', signal })
+    signal.throwIfAborted()
     if (res.status === 401) {
       cached = null
       failed = { at: Date.now() }
+      clearOwner()
       return null
     }
     if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
     const { token } = (await res.json()) as { token: string }
-    const { exp } = decodeJwt(token)
+    signal.throwIfAborted()
+    const { exp, sub } = decodeJwt(token)
     if (typeof exp !== 'number') throw new Error('token mint failed: no expiry')
+    if (typeof sub !== 'string' || !sub) throw new Error('token mint failed: no person')
     cached = { value: token, exp }
+    setOwner(sub)
     return token
   } catch (cause) {
     const error = new Error('The sign-in service gave no usable answer', { cause })
+    if (signal.aborted) throw error
     cached = null
     failed = { at: Date.now(), error }
     throw error
@@ -50,6 +60,9 @@ export async function getIdentityToken(): Promise<string | null> {
 }
 
 export function clearIdentityToken(): void {
+  requests.abort()
+  requests = new AbortController()
   cached = null
   failed = null
+  clearOwner()
 }

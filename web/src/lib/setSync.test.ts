@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { logSetOfflineFirst, drainQueue } from './setSync'
-import { listPending, type PendingSet, type QueueBackend } from './setQueue'
+import { signInToken, stubFetch } from '../test/utils'
+import { clearIdentityToken } from './identityToken'
+import { setOwner } from './owner'
+import { enqueue, listPending, type PendingSet, type QueueBackend } from './setQueue'
 import { api } from './api'
 
 function memBackend(): QueueBackend {
@@ -25,8 +28,13 @@ const count = async (from: QueueBackend) => (await listPending(from)).length
 beforeEach(() => {
   backend = memBackend()
   setOnline(true)
+  clearIdentityToken()
+  setOwner('ann')
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('newUuid fallback (no crypto.randomUUID)', () => {
   it('uses crypto.getRandomValues, never Math.random, when randomUUID is absent', async () => {
@@ -90,6 +98,18 @@ describe('logSetOfflineFirst', () => {
     await expect(logSetOfflineFirst(1, 2, { reps: 5 }, full)).rejects.toThrow("can't store it")
   })
 
+  it('a set is stored without an owner when localStorage is full', async () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    setOwner('bob')
+    const logSet = vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down'))
+    await expect(logSetOfflineFirst(1, 2, { reps: 5 }, backend)).rejects.toThrow("can't store it")
+    expect(await backend.getAll()).toEqual([])
+    logSet.mockResolvedValue({ id: 7 } as never)
+    expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(false)
+  })
+
   it('enqueues when the online POST fails (network blip / server down)', async () => {
     vi.spyOn(api, 'logSet').mockRejectedValue(new Error('500'))
     const r = await logSetOfflineFirst(1, 2, { reps: 5 }, backend)
@@ -130,5 +150,29 @@ describe('sending the sets that wait', () => {
     vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down')).mockResolvedValue({ id: 1 } as never)
     expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1 })
     expect(await count(backend)).toBe(1)
+  })
+
+  it("another person's sign-in sends someone's sets, at the first try or later", async () => {
+    const signIn = vi.fn(async () => Response.json({ token: signInToken(undefined, 'bob') }))
+    const server = stubFetch(async () => Response.json({ id: 1 }), signIn)
+    expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(true) // the token makes Bob the owner
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 0 })
+    setOwner('ann')
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1 })
+    expect(server).not.toHaveBeenCalled()
+
+    clearIdentityToken()
+    setOwner('ann')
+    signIn.mockResolvedValue(Response.json({ token: signInToken() }))
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 0 })
+    expect(server).toHaveBeenCalledTimes(1)
+  })
+
+  it('a set that an earlier release stored without an owner is lost', async () => {
+    await enqueue({ clientUuid: 'old', sessionId: 1, seId: 2, body: { client_uuid: 'old' }, enqueuedAt: 1 }, backend)
+    expect(await count(backend)).toBe(1)
+    const server = stubFetch(async () => Response.json({ id: 1 }))
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 0 })
+    expect(server).toHaveBeenCalledTimes(1)
   })
 })

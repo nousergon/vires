@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { setOwner } from './owner'
 import {
   enqueue,
   listPending,
@@ -57,5 +58,17 @@ describe('setQueue', () => {
     await enqueue(entry('dup', 100), backend)
     await enqueue(entry('dup', 200), backend)
     expect(await listPending(backend)).toHaveLength(1)
+  })
+
+  it("another person sees or removes someone's sets", async () => {
+    await enqueue({ ...entry('a'), owner: 'ann' }, backend)
+    await enqueue({ ...entry('b'), owner: 'bob' }, backend)
+    expect(await listPending(backend)).toEqual([]) // nobody is signed in
+    setOwner('bob')
+    const sets = await listPending(backend)
+    expect(sets.map((p) => p.clientUuid)).toEqual(['b'])
+    for (const { clientUuid } of sets) await remove(clientUuid, backend)
+    setOwner('ann')
+    expect((await listPending(backend)).map((p) => p.clientUuid)).toEqual(['a'])
   })
 })

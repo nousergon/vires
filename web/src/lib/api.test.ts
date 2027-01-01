@@ -74,6 +74,14 @@ describe('req helper', () => {
   })
 })
 
+it("sends someone's set under another person's sign-in", async () => {
+  const server = stubFetch(async () => Response.json({}), async () => Response.json({ token: signInToken(undefined, 'bob') }))
+  await expect(api.logSet(1, 2, { reps: 5 }, 'ann')).rejects.toThrow('Someone else')
+  expect(server).not.toHaveBeenCalled()
+  await api.logSet(1, 2, { reps: 5 }, 'bob')
+  expect(server).toHaveBeenCalledTimes(1)
+})
+
 describe('the end of a session', () => {
   const page = { pathname: '/app/train', href: '' }
   const refuse = async () => Response.json({ detail: 'Not authenticated' }, { status: 401 })
@@ -144,7 +152,7 @@ describe('every endpoint resolves through req', () => {
       api.deleteWorkout(1),
       api.addWorkoutExercise(1, { exercise_id: 2 }),
       api.removeWorkoutExercise(1, 2),
-      api.logSet(1, 2, { reps: 5 }),
+      api.logSet(1, 2, { reps: 5 }, 'ann'),
       api.updateSet(1, 2, 3, { done: true }),
       api.deleteSet(1, 2, 3),
       api.updateSettings({ weight_unit: 'kg' }),

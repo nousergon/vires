@@ -1,6 +1,7 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
+import { decodeJwt } from 'jose'
 import type { ActivityLogInput, MaterializeOccurrence, WorkoutSessionUpdate } from '../../../shared/activity'
 import {
   type CalendarEntry, PlannedWorkout, type PlannedWorkoutCreate, type PlannedWorkoutUpdate, type ProgramSummary,
@@ -52,7 +53,8 @@ function endSession(path: string): never {
   throw new SignedOutError()
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+/** With an `owner`, it throws before it sends anything under the sign-in of another person. */
+async function req<T>(path: string, init?: RequestInit, owner?: string | null): Promise<T> {
   // Shared-identity bearer — the sole auth path since the
   // phase-2 cutover retired the legacy vires_session cookie.
   // After an error there is no token, but the request still goes out: without a
@@ -60,6 +62,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getIdentityToken().catch(() => undefined)
   // After a clear no it doesn't, or a kept answer could hide that no.
   if (token === null) return endSession(path)
+  if (token && owner && decodeJwt(token).sub !== owner) throw new Error('Someone else is signed in')
   const res = await fetch(BASE + path, {
     ...init,
     headers: {
@@ -206,11 +209,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ exercise_id: exerciseId }),
     }),
-  logSet: (sessionId: number, seId: number, body: SetIn) =>
+  // `owner` is the person who logged the set, or `null` when this phone doesn't know them.
+  logSet: (sessionId: number, seId: number, body: SetIn, owner: string | null) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets`, {
       method: 'POST',
       body: JSON.stringify(body),
-    }),
+    }, owner),
   updateSet: (sessionId: number, seId: number, setId: number, body: SetUpdate) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets/${setId}`, {
       method: 'PATCH',

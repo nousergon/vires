@@ -5,6 +5,7 @@
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
+import { owner } from './owner'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
 
 export interface LogSetBody {
@@ -51,21 +52,25 @@ export async function logSetOfflineFirst(
   backend?: QueueBackend,
 ): Promise<{ queued: boolean; set?: SetEntry }> {
   const clientUuid = newUuid()
+  // Read once: who is signed in can change while the set is stored and sent.
+  const loggedBy = owner()
   const entry: PendingSet = {
     clientUuid,
+    owner: loggedBy ?? undefined,
     sessionId,
     seId,
     body: { ...body, client_uuid: clientUuid },
     enqueuedAt: Date.now(),
   }
   // Before it is sent: an ended session or a closed page can stop everything after that.
-  const stored = await enqueue(entry, backend).then(
+  // Without an owner it isn't stored: the next person here would get it.
+  const stored = loggedBy !== null && await enqueue(entry, backend).then(
     () => true,
     () => false,
   )
   if (online()) {
     try {
-      const set = await api.logSet(sessionId, seId, entry.body)
+      const set = await api.logSet(sessionId, seId, entry.body, loggedBy)
       if (stored) await remove(clientUuid, backend)
       return { queued: false, set }
     } catch {
@@ -76,20 +81,21 @@ export async function logSetOfflineFirst(
   return { queued: true }
 }
 
-/** Sends every waiting set once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
+/** Sends every waiting set of the current owner once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
 export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
   const sets = await listPending(backend)
   // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
   if (!online()) return { sent: 0, waiting: sets.length }
   let sent = 0
-  for (const { clientUuid, sessionId, seId, body } of sets) {
+  for (const { clientUuid, sessionId, seId, body, owner } of sets) {
     try {
-      await api.logSet(sessionId, seId, body)
+      await api.logSet(sessionId, seId, body, owner)
       await remove(clientUuid, backend)
       sent++
     } catch {
       // WaitingSets.tsx shows it.
     }
   }
-  return { sent, waiting: sets.length - sent }
+  // Counted again: someone else can be signed in by now.
+  return { sent, waiting: (await listPending(backend)).length }
 }
