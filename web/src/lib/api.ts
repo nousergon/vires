@@ -2,7 +2,9 @@
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
 import type { ActivityLogInput, MaterializeOccurrence, WorkoutSessionUpdate } from '../../../shared/activity'
-import { type CalendarEntry, PlannedWorkout, type ProgramSummary } from '../../../shared/calendar'
+import {
+  type CalendarEntry, PlannedWorkout, type PlannedWorkoutCreate, type PlannedWorkoutUpdate, type ProgramSummary,
+} from '../../../shared/calendar'
 import { type ProgramPreview, type ProgramSpec, WorkoutPreview, type WorkoutRequest } from '../../../shared/coach'
 import {
   Exercise, type CreateResult, type ExerciseInput,
@@ -17,7 +19,7 @@ import type { Me } from '../../../shared/me'
 import type { ProgramModifyPreview, SavedProgram } from '../../../shared/program'
 import type { ExerciseRecords, RecordWindow } from '../../../shared/record'
 import type {
-  Template, TemplateCreate, TemplateExerciseInput, TemplateSummary, TemplateUpdate,
+  Template, TemplateCreate, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
 import type {
@@ -219,13 +221,7 @@ export const api = {
   calendar: (start: string, end: string) =>
     req<CalendarEntry[]>(`/plan/calendar?start=${start}&end=${end}`),
   getPlanned: (id: number) => req<PlannedWorkout>(`/plan/planned/${id}`),
-  createPlanned: async (body: {
-    scheduled_date: string
-    template_id?: number | null
-    name?: string | null
-    notes?: string | null
-    exercises?: TemplateExerciseInput[]
-  }) => {
+  createPlanned: async (body: PlannedWorkoutCreate) => {
     const saved = await req<PlannedWorkout>('/plan/planned', { method: 'POST', body: JSON.stringify(body) })
     if (body.exercises) {
       const result = PlannedWorkout.safeParse(saved)
@@ -235,10 +231,8 @@ export const api = {
     }
     return saved
   },
-  updatePlanned: (
-    id: number,
-    body: Partial<{ scheduled_date: string; name: string; notes: string; status: string }>,
-  ) => req<PlannedWorkout>(`/plan/planned/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  updatePlanned: (id: number, body: PlannedWorkoutUpdate) =>
+    req<PlannedWorkout>(`/plan/planned/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deletePlanned: (id: number) => req<void>(`/plan/planned/${id}`, { method: 'DELETE' }),
   startPlanned: (id: number) =>
     req<WorkoutSession>(`/plan/planned/${id}/start`, { method: 'POST' }),

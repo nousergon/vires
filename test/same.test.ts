@@ -20,6 +20,7 @@ const BUILT = [
   'goals: reading',
   'goals: saving',
   'plan: reading',
+  'plan: saving',
   'coach: a new plan',
   'coach: a changed plan',
   'history',
