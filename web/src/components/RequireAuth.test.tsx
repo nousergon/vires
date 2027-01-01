@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, screen, render, waitFor } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import RequireAuth from './RequireAuth'
-import { api } from '../lib/api'
+import { api, SignedOutError } from '../lib/api'
 import { clearIdentityToken } from '../lib/identityToken'
-import { stubFetch } from '../test/utils'
+import { clickEnabledButton, stubFetch } from '../test/utils'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -43,28 +43,68 @@ function renderGuarded(initialEntry = '/train') {
 }
 
 describe('RequireAuth', () => {
-  it('renders the guarded children once /auth/me resolves authenticated', async () => {
-    vi.spyOn(api, 'getMe').mockResolvedValue({
-      email: 'brian@example.com',
-      display_name: null,
-      is_admin: true,
-    })
+  const answer = async () => Response.json({ email: 'brian@example.com', display_name: null, is_admin: true })
+
+  it.each([
+    ['network error', async () => { throw new TypeError('Failed to fetch') }],
+    ['503', async () => new Response(null, { status: 503 })],
+    ['unreadable JSON', async () => new Response('{')],
+    ['incomplete identity', async () => Response.json({})],
+  ] as const)('offers another sign-in check after %s', async (_, failure) => {
+    stubFetch(failure)
     renderGuarded()
+    expect(await screen.findByRole('alert')).toHaveTextContent("Vires can't check your sign-in right now.")
+
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    stubFetch(() => pending.then(answer))
+    const button = await clickEnabledButton('Try again')
+    await waitFor(() => expect(button).toBeDisabled())
+    finish()
     expect(await screen.findByText('Protected train page')).toBeInTheDocument()
   })
 
+  it('tries the sign-in service again without waiting for its backoff', async () => {
+    stubFetch(async () => new Response(null, { status: 401 }), async () => new Response(null, { status: 503 }))
+    renderGuarded()
+    await screen.findByRole('alert')
+    stubFetch(async (_, init) =>
+      new Headers(init?.headers).has('Authorization') ? answer() : new Response(null, { status: 401 }),
+    )
+    await clickEnabledButton('Try again')
+    expect(await screen.findByText('Protected train page')).toBeInTheDocument()
+  })
+
+  it('asks /auth/me offline and checks again on reconnect', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    onlineManager.setOnline(false)
+    try {
+      const calls = stubFetch(answer)
+      renderGuarded()
+      expect(await screen.findByText('Protected train page')).toBeInTheDocument()
+      expect(calls).toHaveBeenCalledWith('/app/api/auth/me', expect.anything())
+      window.dispatchEvent(new Event('online'))
+      await waitFor(() => expect(calls).toHaveBeenCalledTimes(2))
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('redirects to /login when /auth/me 401s', async () => {
-    vi.spyOn(api, 'getMe').mockRejectedValue(new Error('401: Not authenticated'))
+    vi.spyOn(api, 'getMe').mockRejectedValue(new SignedOutError())
     renderGuarded()
     await waitFor(() => expect(screen.getByText('Login page')).toBeInTheDocument())
     expect(screen.queryByText('Protected train page')).not.toBeInTheDocument()
   })
 
-  it('a person who was known stays on the screen', async () => {
-    const answer = async () => Response.json({ email: 'brian@example.com', display_name: null, is_admin: true })
+  it('keeps a known person after a failed check but clears them on sign-out', async () => {
     stubFetch(answer)
     const qc = renderGuarded()
     expect(await screen.findByText('Protected train page')).toBeInTheDocument()
+
+    stubFetch(async () => new Response(null, { status: 503 }))
+    await act(() => qc.invalidateQueries({ queryKey: ['me'] }))
+    expect(screen.getByText('Protected train page')).toBeInTheDocument()
 
     clearIdentityToken() // as when it runs out
     stubFetch(answer, async () => new Response(null, { status: 401 }))
@@ -74,7 +114,7 @@ describe('RequireAuth', () => {
   })
 
   it('preserves a failed magic-link verify `?error=` param through the /login redirect', async () => {
-    vi.spyOn(api, 'getMe').mockRejectedValue(new Error('401: Not authenticated'))
+    vi.spyOn(api, 'getMe').mockRejectedValue(new SignedOutError())
     renderGuarded('/train?error=INVALID_TOKEN')
     await waitFor(() =>
       expect(screen.getByText('Login page?error=INVALID_TOKEN')).toBeInTheDocument(),

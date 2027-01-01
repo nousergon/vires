@@ -1,7 +1,6 @@
 // Typed client for the Vires API. Same-origin in production; the Vite dev
 // server proxies /app/api -> FastAPI (see vite.config.ts).
 
-import { decodeJwt } from 'jose'
 import type { ActivityLogInput, MaterializeOccurrence, WorkoutSessionUpdate } from '../../../shared/activity'
 import {
   type CalendarEntry, PlannedWorkout, type PlannedWorkoutCreate, type PlannedWorkoutUpdate, type ProgramSummary,
@@ -53,8 +52,7 @@ function endSession(path: string): never {
   throw new SignedOutError()
 }
 
-/** With a `person`, it doesn't send under the token of another one. */
-async function req<T>(path: string, init?: RequestInit, person?: string | null): Promise<T> {
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Shared-identity bearer — the sole auth path since the
   // phase-2 cutover retired the legacy vires_session cookie.
   // After an error there is no token, but the request still goes out: without a
@@ -62,7 +60,6 @@ async function req<T>(path: string, init?: RequestInit, person?: string | null):
   const token = await getIdentityToken().catch(() => undefined)
   // After a clear no it doesn't, or a kept answer could hide that no.
   if (token === null) return endSession(path)
-  if (token && person && decodeJwt(token).sub !== person) throw new Error('Someone else is signed in')
   const res = await fetch(BASE + path, {
     ...init,
     headers: {
@@ -209,11 +206,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ exercise_id: exerciseId }),
     }),
-  logSet: (sessionId: number, seId: number, body: SetIn, person?: string | null) =>
+  logSet: (sessionId: number, seId: number, body: SetIn) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets`, {
       method: 'POST',
       body: JSON.stringify(body),
-    }, person),
+    }),
   updateSet: (sessionId: number, seId: number, setId: number, body: SetUpdate) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets/${setId}`, {
       method: 'PATCH',

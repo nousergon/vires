@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../lib/useAuth'
-import { Spinner } from './ui'
+import { Button, Spinner } from './ui'
 
 // Gates every tabbed-app route on a valid session. `/login` and
 // `/auth/verify` are public and never pass through here (see App.tsx).
@@ -9,9 +9,17 @@ import { Spinner } from './ui'
 // vite-plugin-pwa's virtual module, which vitest's config deliberately
 // excludes (see vitest.config.ts) — App.tsx itself is untestable directly.
 export default function RequireAuth({ children }: { children: ReactNode }) {
-  const { me, isLoading } = useAuth()
+  const { me, isLoading, failed, retry } = useAuth()
   const location = useLocation()
-  if (isLoading) {
+  if (!me && failed) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4">
+        <p role="alert">Vires can't check your sign-in right now.</p>
+        <Button onClick={retry} disabled={isLoading}>Try again</Button>
+      </div>
+    )
+  }
+  if (!me && isLoading) {
     return (
       <div className="flex h-full items-center justify-center">
         <Spinner />

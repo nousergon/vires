@@ -54,8 +54,8 @@ export async function clickEnabledButton(name: string | RegExp) {
 }
 
 /** A token as the sign-in service gives it, as far as the app reads it. */
-export const signInToken = (exp: unknown = Math.floor(Date.now() / 1000) + 900, sub = 'ann') =>
-  `header.${btoa(JSON.stringify({ exp, sub })).replaceAll('=', '')}.sig`
+export const signInToken = (exp: unknown = Math.floor(Date.now() / 1000) + 900) =>
+  `header.${btoa(JSON.stringify({ exp })).replaceAll('=', '')}.sig`
 
 /** Sets what the sign-in service and the server answer. Returns the server's `fetch`, which sees only the app's own calls. */
 export function stubFetch(
