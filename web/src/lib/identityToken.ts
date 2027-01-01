@@ -8,6 +8,7 @@
 
 import { decodeJwt } from 'jose'
 import { AUTH_URL } from './authClient'
+import { clearOwner, setOwner } from './owner'
 
 let cached: { value: string; exp: number } | null = null
 // How and when the last try ended, if not with a token. Without an error it was a clear no.
@@ -33,15 +34,19 @@ export async function getIdentityToken(): Promise<string | null> {
     if (res.status === 401) {
       cached = null
       failed = { at: Date.now() }
+      clearOwner()
       return null
     }
     if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
     const { token } = (await res.json()) as { token: string }
-    const { exp } = decodeJwt(token)
+    const { exp, sub } = decodeJwt(token)
     if (typeof exp !== 'number') throw new Error('token mint failed: no expiry')
+    if (!sub) throw new Error('token mint failed: no person')
     cached = { value: token, exp }
+    setOwner(sub)
     return token
   } catch (cause) {
+    // The owner stays: the app still knows the person without a connection.
     const error = new Error('The sign-in service gave no usable answer', { cause })
     cached = null
     failed = { at: Date.now(), error }
@@ -52,4 +57,5 @@ export async function getIdentityToken(): Promise<string | null> {
 export function clearIdentityToken(): void {
   cached = null
   failed = null
+  clearOwner()
 }

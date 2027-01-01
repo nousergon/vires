@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { signInToken } from '../test/utils'
 import { getIdentityToken, clearIdentityToken } from './identityToken'
+import { owner } from './owner'
 
 vi.mock('./authClient', () => ({ AUTH_URL: 'https://auth.example.com' }))
 
@@ -70,6 +71,7 @@ describe('getIdentityToken', () => {
     ['an answer without a token', async () => Response.json({})],
     ['a token that is no JWT', async () => Response.json({ token: 'x' })],
     ['a token whose expiry is no number', async () => Response.json({ token: signInToken('soon') })],
+    ['a token that names nobody', async () => Response.json({ token: signInToken(undefined, '') })],
   ])('takes %s for a no', async (_, answer) => {
     const f = slowly(answer)
     vi.stubGlobal('fetch', f)
@@ -81,6 +83,34 @@ describe('getIdentityToken', () => {
     vi.advanceTimersByTime(31_000)
     f.mockResolvedValue({ ok: false, status: 401 } as Response)
     expect(await getIdentityToken()).toBeNull()
+  })
+
+  it('a failure of the sign-in service makes the phone forget whose it is', async () => {
+    const f = mockTokenFetch(signInToken(undefined, 'bob'))
+    await getIdentityToken()
+    expect(owner()).toBe('bob')
+
+    vi.advanceTimersByTime(900_000)
+    f.mockResolvedValue(new Response(null, { status: 503 }))
+    await expect(getIdentityToken()).rejects.toThrow()
+    expect(owner()).toBe('bob')
+
+    vi.advanceTimersByTime(31_000)
+    f.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(getIdentityToken()).rejects.toThrow()
+    expect(owner()).toBe('bob')
+
+    vi.advanceTimersByTime(31_000)
+    f.mockResolvedValue(new Response(null, { status: 401 }))
+    expect(await getIdentityToken()).toBeNull()
+    expect(owner()).toBeNull()
+  })
+
+  it('a sign-out leaves the person on record', async () => {
+    mockTokenFetch(signInToken())
+    await getIdentityToken()
+    clearIdentityToken()
+    expect(owner()).toBeNull()
   })
 
   it('clearIdentityToken drops both the cache and the backoff', async () => {

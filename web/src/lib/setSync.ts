@@ -5,6 +5,8 @@
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
 import { api, type SetEntry } from './api'
+import { getIdentityToken } from './identityToken'
+import { owner } from './owner'
 import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
 
 export interface LogSetBody {
@@ -53,6 +55,7 @@ export async function logSetOfflineFirst(
   const clientUuid = newUuid()
   const entry: PendingSet = {
     clientUuid,
+    owner: owner(),
     sessionId,
     seId,
     body: { ...body, client_uuid: clientUuid },
@@ -76,13 +79,19 @@ export async function logSetOfflineFirst(
   return { queued: true }
 }
 
-/** Sends every waiting set once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
+/** Sends every waiting set of the current owner once, the oldest first, and stops when the owner changes. Whatever the server answers, a set that it doesn't have stays. */
 export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
+  let from = owner()
   const sets = await listPending(backend)
   // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
   if (!online()) return { sent: 0, waiting: sets.length }
   let sent = 0
   for (const { clientUuid, sessionId, seId, body } of sets) {
+    // A new token can be another person's, so it comes before the look at the owner.
+    const token = await getIdentityToken().catch(() => undefined)
+    from ??= owner()
+    // After a clear no there is no owner, and logSet goes to the sign-in page without sending.
+    if (token !== null && owner() !== from) break
     try {
       await api.logSet(sessionId, seId, body)
       await remove(clientUuid, backend)
@@ -91,5 +100,6 @@ export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number
       // WaitingSets.tsx shows it.
     }
   }
-  return { sent, waiting: sets.length - sent }
+  // After a change of owner, `sets` are someone else's.
+  return { sent, waiting: owner() === from ? sets.length - sent : (await listPending(backend)).length }
 }
