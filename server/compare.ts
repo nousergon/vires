@@ -4,11 +4,11 @@
  * table has.
  * It never prints what someone recorded. Run every night until the switch, then it goes with the Python server.
  *
- *     node compare.mjs vires.db /path/to/uvicorn NAME
+ *     node compare.mjs vires.db /path/to/uvicorn NAME [PREVIOUS]
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,7 @@ const Report = z.object({
         live_release: Name.nullable(),
         asked: Result.shape.asked.nullable(),
         differences: Count.nullable(),
+        nights: Count,
         answer_ms: Milliseconds.nullable(),
         live_answer_ms: Milliseconds.nullable(),
       }),
@@ -79,8 +80,37 @@ const Report = z.object({
   ),
 });
 
+export function readPrevious(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+function nights(name: string, day: string, release: string | null, previous: unknown) {
+  const report = Report.safeParse(previous).data;
+  if (!report || report.check_id !== name || report.status !== 'ok' || report.findings.length) return 1;
+  const days = report.rows.filter((row) => row.table === 'day');
+  const [last] = days;
+  if (!last || days.length !== 1 || report.rows.length < 2 || last.key !== last.day || last.release !== release)
+    return 1;
+  if (
+    last.differences !== 0 ||
+    !last.asked ||
+    !last.live_release ||
+    last.answer_ms === null ||
+    last.live_answer_ms === null
+  )
+    return 1;
+  if (last.day === day) return Math.max(1, last.nights);
+  // ISO dates parse at UTC midnight, even when the local day lasted 23 or 25 hours.
+  if (Date.parse(day) - Date.parse(last.day) === DAY && last.nights < Number.MAX_SAFE_INTEGER) return last.nights + 1;
+  return 1;
+}
+
 /** Only a complete comparison can say the two agree. Never include a rejected value or an error message. */
-export function record(name: string, started: Date, finished: Date, result: unknown) {
+export function record(name: string, started: Date, finished: Date, result: unknown, previous?: unknown) {
   const day = started.toLocaleDateString('en-CA');
   const release = Name.safeParse(version).data ?? null;
   const measured = release ? Result.safeParse(result).data : undefined;
@@ -109,6 +139,7 @@ export function record(name: string, started: Date, finished: Date, result: unkn
         live_release: measured?.live_release ?? null,
         asked: measured?.asked ?? null,
         differences: measured?.differences.length ?? null,
+        nights: findings.length ? 0 : nights(name, day, release, previous),
         answer_ms: measured?.answer_ms ?? null,
         live_answer_ms: measured?.live_answer_ms ?? null,
       },
@@ -350,9 +381,9 @@ async function main(database: string, uvicorn: string, started: Date): Promise<z
 if (import.meta.main) {
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
   process.stdout.on('error', () => process.exit(1));
-  const [database, uvicorn, name, extra] = process.argv.slice(2);
+  const [database, uvicorn, name, path, extra] = process.argv.slice(2);
   if (!database || !uvicorn || !name?.trim() || extra !== undefined) {
-    console.error('Usage: node compare.mjs vires.db /path/to/uvicorn NAME');
+    console.error('Usage: node compare.mjs vires.db /path/to/uvicorn NAME [PREVIOUS]');
     process.exit(1);
   }
   const started = new Date();
@@ -360,7 +391,8 @@ if (import.meta.main) {
     error instanceof CannotCompare ? error : null,
   );
   try {
-    const line = JSON.stringify(record(name, started, new Date(), result));
+    const previous = path ? readPrevious(path) : undefined;
+    const line = JSON.stringify(record(name, started, new Date(), result, previous));
     // A failed comparison can leave a server listening. Wait for the whole line before stopping it.
     process.stdout.write(`${line}\n`, (error) => process.exit(error ? 1 : 0));
   } catch {

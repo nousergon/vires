@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backup } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../server/app.ts';
-import { type Ask, addresses, compare, forgotten, record, rows } from '../server/compare.ts';
+import { type Ask, addresses, compare, forgotten, readPrevious, record, rows } from '../server/compare.ts';
 import { readConfig } from '../server/config.ts';
 import { sampleDatabase } from './sample.ts';
 
@@ -54,6 +54,7 @@ test('the nightly comparison misses a difference or a failure, or tells what som
   assert.deepEqual(differs, [{ where: '/templates [].name', times: 1, example: '/templates' }]);
   const report = record('nightly', today, today, { ...result, differences: [...found, ...differs] });
   assert.equal(report.status, 'attention');
+  assert.equal(dayRow(report).nights, 0);
   assert.deepEqual(report.findings, [
     { key: '/plan/programs status 500 and 500', detail: '1 × /plan/programs' },
     { key: '/templates [].name', detail: '1 × /templates' },
@@ -106,11 +107,61 @@ test('a matching night loses the table counts or swaps the live and new times', 
         live_release: '1.2.3',
         asked: paths.length,
         differences: 0,
+        nights: 1,
         answer_ms: 0,
         live_answer_ms: 1.2,
       },
     ],
   });
+});
+
+function dayRow(report: ReturnType<typeof record>) {
+  const row = report.rows.find((row) => row.table === 'day');
+  assert.ok(row);
+  return row;
+}
+
+test('the seven nights count a day twice, skip one, or go on over a new release', (t) => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  const run = (day: Date, previous?: unknown) => record('nightly', day, day, result, previous);
+  for (const start of [new Date(2028, 2, 12), new Date(2028, 10, 5)]) {
+    const next = new Date(start);
+    next.setDate(next.getDate() + 1);
+    assert.notEqual(start.getTimezoneOffset(), next.getTimezoneOffset());
+    const first = run(start);
+    dayRow(first).nights = 6;
+    const seventh = run(next, first);
+    assert.equal(dayRow(seventh).nights, 7);
+    assert.equal(dayRow(run(next, seventh)).nights, 7);
+    const later = new Date(next);
+    later.setDate(later.getDate() + 1);
+    assert.equal(dayRow(run(later, first)).nights, 1);
+    assert.equal(dayRow(run(next, { ...first, status: 'attention' })).nights, 1);
+    dayRow(first).release = 'another';
+    assert.equal(dayRow(run(next, first)).nights, 1);
+  }
+});
+
+test('a broken earlier record stops every later one', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'vires-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = join(folder, 'previous');
+  const run = () => dayRow(record('nightly', today, today, result, readPrevious(file))).nights;
+  assert.equal(run(), 1);
+  const previous = record('nightly', today, today, result);
+  dayRow(previous).nights = 6;
+  const line = JSON.stringify(previous);
+  writeFileSync(file, line);
+  assert.equal(run(), 6);
+  for (const broken of ['', line.slice(0, line.length / 2), line.replace('"nights":6', '"nights":"6"')]) {
+    writeFileSync(file, broken);
+    assert.equal(run(), 1);
+  }
 });
 
 test('a night looks fine in which nothing was compared', () => {
@@ -138,6 +189,7 @@ test('a night looks fine in which nothing was compared', () => {
         live_release: null,
         asked: null,
         differences: null,
+        nights: 0,
         answer_ms: null,
         live_answer_ms: null,
       },
