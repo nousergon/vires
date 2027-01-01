@@ -1,20 +1,32 @@
 import { useQuery } from '@tanstack/react-query'
+import { Me } from '../../../shared/me'
 import { api, SignedOutError } from './api'
+import { clearIdentityToken } from './identityToken'
 
-/** Current logged-in identity, or `null` once resolved-and-unauthenticated.
- * `isLoading` distinguishes "haven't checked yet" from "checked, logged
- * out" — `RequireAuth` only redirects once loading is false. */
 export function useAuth() {
-  const { data, isLoading } = useQuery({
+  const { data, isFetching, isError, isFetched, refetch } = useQuery({
     queryKey: ['me'],
     // "Nobody" is an answer, not an error: after an error the person known before would stay.
-    queryFn: () =>
-      api.getMe().catch((err: unknown) => {
+    queryFn: async () => {
+      try {
+        return Me.parse(await api.getMe())
+      } catch (err) {
         if (err instanceof SignedOutError) return null
         throw err
-      }),
+      }
+    },
+    networkMode: 'always',
+    refetchOnReconnect: 'always',
     retry: false,
     staleTime: 60_000,
   })
-  return { me: data ?? null, isLoading }
+
+  function retry() {
+    clearIdentityToken()
+    void refetch()
+  }
+
+  // React Query clears isError while retrying a check that never returned data.
+  const failed = isError || (isFetched && data === undefined)
+  return { me: data ?? null, isLoading: isFetching, failed, retry }
 }
