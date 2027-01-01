@@ -4,11 +4,11 @@
  * table has.
  * It never prints what someone recorded. Run every night until the switch, then it goes with the Python server.
  *
- *     node compare.mjs vires.db /path/to/uvicorn
+ *     node compare.mjs vires.db /path/to/uvicorn NAME [PREVIOUS]
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,6 @@ import { RecordWindow } from '../shared/record.ts';
 import { createApp } from './app.ts';
 import { readConfig } from './config.ts';
 import { type Database, openDatabase } from './db.ts';
-import { log } from './log.ts';
 
 /** The build puts the release's version here. */
 declare const __VERSION__: string | undefined;
@@ -36,7 +35,117 @@ class CannotCompare extends Error {}
 
 type Answer = { status: number; body: unknown };
 export type Ask = (path: string) => Promise<Answer>;
-type Difference = { where: string; times: number; example: string };
+const Name = z.string().regex(/\S/);
+const Count = z.int().nonnegative();
+const Milliseconds = z.number().nonnegative();
+const Difference = z.strictObject({ where: Name, times: z.int().positive(), example: z.string().startsWith('/') });
+type Difference = z.infer<typeof Difference>;
+
+const Result = z.strictObject({
+  asked: z.int().positive(),
+  live_release: Name,
+  answer_ms: Milliseconds,
+  live_answer_ms: Milliseconds,
+  differences: z.array(Difference),
+  rows: z.record(Name, Count).refine((tables) => Object.keys(tables).length > 0),
+});
+
+const Report = z.object({
+  schema_version: z.literal(1),
+  check_id: Name,
+  label: z.literal('Old and new Vires'),
+  status: z.enum(['ok', 'attention']),
+  ran_at: z.iso.datetime(),
+  generated_utc: z.iso.datetime(),
+  cadence_minutes: z.literal(1440),
+  deep_link: z.null(),
+  summary: z.string().max(1000),
+  findings: z.array(z.object({ key: Name, detail: Name })),
+  rows: z.array(
+    z.discriminatedUnion('table', [
+      z.object({ table: z.literal('recorded'), key: Name, rows: Count }),
+      z.object({
+        table: z.literal('day'),
+        key: z.iso.date(),
+        day: z.iso.date(),
+        release: Name.nullable(),
+        live_release: Name.nullable(),
+        asked: Result.shape.asked.nullable(),
+        differences: Count.nullable(),
+        nights: Count,
+        answer_ms: Milliseconds.nullable(),
+        live_answer_ms: Milliseconds.nullable(),
+      }),
+    ]),
+  ),
+});
+
+export function readPrevious(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+function nights(name: string, day: string, release: string | null, previous: unknown) {
+  const report = Report.safeParse(previous).data;
+  if (!report || report.check_id !== name || report.status !== 'ok' || report.findings.length) return 1;
+  const days = report.rows.filter((row) => row.table === 'day');
+  const [last] = days;
+  if (!last || days.length !== 1 || report.rows.length < 2 || last.key !== last.day || last.release !== release)
+    return 1;
+  if (
+    last.differences !== 0 ||
+    !last.asked ||
+    !last.live_release ||
+    last.answer_ms === null ||
+    last.live_answer_ms === null
+  )
+    return 1;
+  if (last.day === day) return Math.max(1, last.nights);
+  // ISO dates parse at UTC midnight, even when the local day lasted 23 or 25 hours.
+  if (Date.parse(day) - Date.parse(last.day) === DAY && last.nights < Number.MAX_SAFE_INTEGER) return last.nights + 1;
+  return 1;
+}
+
+/** Only a complete comparison can say the two agree. Never include a rejected value or an error message. */
+export function record(name: string, started: Date, finished: Date, result: unknown, previous?: unknown) {
+  const day = started.toLocaleDateString('en-CA');
+  const release = Name.safeParse(version).data ?? null;
+  const measured = release ? Result.safeParse(result).data : undefined;
+  const reason = result instanceof CannotCompare ? result.message : 'not compared';
+  const findings = measured
+    ? measured.differences.map(({ where, times, example }) => ({ key: where, detail: `${times} × ${example}` }))
+    : [{ key: 'compare', detail: reason }];
+  return Report.parse({
+    schema_version: Report.shape.schema_version.value,
+    check_id: name,
+    label: Report.shape.label.value,
+    status: findings.length ? 'attention' : 'ok',
+    ran_at: started.toISOString(),
+    generated_utc: finished.toISOString(),
+    cadence_minutes: Report.shape.cadence_minutes.value,
+    deep_link: null,
+    summary: !measured ? reason : findings.length ? `differences in ${findings.length} places` : 'both show the same',
+    findings,
+    rows: [
+      ...Object.entries(measured?.rows ?? {}).map(([key, rows]) => ({ table: 'recorded', key, rows })),
+      {
+        table: 'day',
+        key: day,
+        day,
+        release,
+        live_release: measured?.live_release ?? null,
+        asked: measured?.asked ?? null,
+        differences: measured?.differences.length ?? null,
+        nights: findings.length ? 0 : nights(name, day, release, previous),
+        answer_ms: measured?.answer_ms ?? null,
+        live_answer_ms: measured?.live_answer_ms ?? null,
+      },
+    ],
+  });
+}
 
 /** Every address that shows something, with each id in the database. Another person's id must be refused by both. */
 export function addresses(db: Database, today: Date): string[] {
@@ -164,10 +273,11 @@ function pattern(path: string): string {
 export function forgotten(description: unknown, paths: string[]): string[] {
   const { paths: described } = z.object({ paths: z.record(z.string(), Fields) }).parse(description);
   const asked = new Set([...paths.map(pattern), ...LEFT_OUT]);
-  return Object.entries(described)
+  const shown = Object.entries(described)
     .filter(([path, methods]) => path.startsWith('/app/api/') && 'get' in methods)
-    .map(([path]) => path.slice('/app/api'.length).replace(/\{\w+\}/g, ':id'))
-    .filter((path) => !asked.has(path));
+    .map(([path]) => path.slice('/app/api'.length).replace(/\{\w+\}/g, ':id'));
+  if (!shown.length) throw new CannotCompare('the Python server listed no API addresses');
+  return shown.filter((path) => !asked.has(path));
 }
 
 /** Asks a server at a socket in our own folder, which no other user of the machine can open. */
@@ -199,7 +309,7 @@ async function python(uvicorn: string, socket: string, env: Record<string, strin
   let gone = false;
   for (const event of ['error', 'exit']) child.on(event, () => (gone = true));
   const server = asker(socket);
-  const Health = z.object({ body: z.object({ version: z.string() }) });
+  const Health = z.object({ body: z.object({ version: Name }) });
   for (let second = 0; second < START_SECONDS && !gone; second++) {
     const answer = Health.safeParse(await server.get('/health').catch(() => undefined));
     if (answer.success) return { ...server, child, release: answer.data.body.version };
@@ -208,10 +318,9 @@ async function python(uvicorn: string, socket: string, env: Record<string, strin
   throw new CannotCompare('the Python server ended, or did not answer');
 }
 
-async function main(database: string, uvicorn: string) {
+async function main(database: string, uvicorn: string, started: Date): Promise<z.infer<typeof Result>> {
   const folder = mkdtempSync(join(tmpdir(), 'vires-compare-'));
   const file = (name: string) => join(folder, name);
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
   process.once('exit', () => rmSync(folder, { recursive: true, force: true }));
 
   const live = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
@@ -222,7 +331,7 @@ async function main(database: string, uvicorn: string) {
     .array(z.object({ id: z.string(), tenant_id: z.string() }))
     .min(1)
     .parse(db.prepare('SELECT id, tenant_id FROM users ORDER BY id').all());
-  const paths = addresses(db, new Date());
+  const paths = addresses(db, started);
   const found = new Map<string, Difference>();
   const spent = { old: 0, new: 0 };
   let release = '';
@@ -259,27 +368,34 @@ async function main(database: string, uvicorn: string) {
   }
   const asked = paths.length * users.length;
   const mean = (ms: number) => Math.round((ms / asked) * 10) / 10;
-  console.log(
-    JSON.stringify({
-      same: found.size === 0,
-      asked,
-      releases: { old: release, new: version },
-      answer_ms: { old: mean(spent.old), new: mean(spent.new) },
-      differences: [...found.values()],
-      rows: rows(db),
-    }),
-  );
-  if (found.size) process.exitCode = 1;
+  return {
+    asked,
+    live_release: release,
+    answer_ms: mean(spent.new),
+    live_answer_ms: mean(spent.old),
+    differences: [...found.values()],
+    rows: rows(db),
+  };
 }
 
 if (import.meta.main) {
-  const [database, uvicorn] = process.argv.slice(2);
-  if (!database || !uvicorn) throw new Error('Usage: node compare.mjs vires.db /path/to/uvicorn');
-  await main(database, uvicorn).catch((error: unknown) => {
-    // Only what kind of error and where: its message can hold what someone recorded.
-    const { name, stack } = error instanceof Error ? error : { name: 'unknown', stack: '' };
-    const at = stack?.split('\n').find((line) => line.startsWith('    at '));
-    log('not compared', { reason: error instanceof CannotCompare ? error.message : name, at: at?.trim() ?? '' });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
+  process.stdout.on('error', () => process.exit(1));
+  const [database, uvicorn, name, path, extra] = process.argv.slice(2);
+  if (!database || !uvicorn || !name?.trim() || extra !== undefined) {
+    console.error('Usage: node compare.mjs vires.db /path/to/uvicorn NAME [PREVIOUS]');
     process.exit(1);
-  });
+  }
+  const started = new Date();
+  const result = await main(database, uvicorn, started).catch((error: unknown) =>
+    error instanceof CannotCompare ? error : null,
+  );
+  try {
+    const previous = path ? readPrevious(path) : undefined;
+    const line = JSON.stringify(record(name, started, new Date(), result, previous));
+    // A failed comparison can leave a server listening. Wait for the whole line before stopping it.
+    process.stdout.write(`${line}\n`, (error) => process.exit(error ? 1 : 0));
+  } catch {
+    process.exit(1);
+  }
 }
