@@ -36,7 +36,7 @@ const BASE = '/app/api'
 // for a fresh visitor, and RequireAuth already redirects off that result).
 const AUTH_PROBE_PATH = '/auth/me'
 
-/** A 401 that says for certain that nobody is signed in. */
+/** Nobody is signed in, for certain: a 401 to a token, or a clear no of the sign-in service. */
 export class SignedOutError extends Error {}
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -121,7 +121,13 @@ export const api = {
   // service now (see lib/authClient.ts); the only Vires-owned auth endpoint
   // left is the identity probe. The legacy magic-link/session/allowlist
   // endpoints retired with the phase-2 destructive migration.
-  getMe: () => req<Me>('/auth/me'),
+  getMe: async () => {
+    const saidNo = (await getIdentityToken().catch(() => undefined)) === null
+    return req<Me>('/auth/me').catch((e: unknown) => {
+      // After a clear no, only the server's own answer (a development server lets everyone in) makes a person.
+      throw saidNo ? new SignedOutError('signed out', { cause: e }) : e
+    })
+  },
 
   // exercises
   listExercises: async () => {

@@ -6,7 +6,7 @@
 // as `Authorization: Bearer` on every /api call. Cached until shortly before
 // expiry; refreshed off the still-live session cookie.
 
-import { decodeJwt } from 'jose'
+import { base64url, decodeJwt, decodeProtectedHeader } from 'jose'
 import { AUTH_URL } from './authClient'
 
 interface Answer {
@@ -44,7 +44,10 @@ async function mint(): Promise<string | null> {
   if (res.status === 401) return null
   if (!res.ok) throw new Error(`token mint failed: ${res.status}`)
   const { token } = (await res.json()) as { token: string }
-  expiry(token) // throws if it can't be read
+  // Each of these throws if its part can't be read: the server would answer 401, which looks like a no.
+  decodeProtectedHeader(token)
+  expiry(token)
+  if (!base64url.decode(token.split('.')[2]).length) throw new Error('token without a signature')
   return token
 }
 

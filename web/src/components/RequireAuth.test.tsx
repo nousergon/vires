@@ -42,7 +42,7 @@ function renderGuarded(initialEntry = '/train') {
 }
 
 const person = { email: 'brian@example.com', display_name: null, is_admin: true }
-const token = `h.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.s`
+const token = `${btoa('{"alg":"EdDSA"}')}.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.c2ln`
 const tokenAnswer = () => Response.json({ token })
 
 /** Answers like the sign-in service and the server, which knows only `token`. */
@@ -99,6 +99,8 @@ describe('RequireAuth', () => {
 
   it.each<[string, () => Response, (() => Response)?]>([
     ['a clear no of the service', () => new Response('', { status: 401 })],
+    ['a clear no while the server answers 503', () => new Response('', { status: 401 }), () => new Response('', { status: 503 })],
+    ['a clear no while the server is not reached', () => new Response('', { status: 401 }), () => { throw new TypeError('Failed to fetch') }],
     ['a 401 to a token', tokenAnswer, () => new Response('{}', { status: 401 })],
   ])('%s leads someone known before to the sign-in page', async (_, service, server) => {
     const { answers } = stubServices(tokenAnswer)
@@ -109,6 +111,12 @@ describe('RequireAuth', () => {
     Object.assign(answers, { service, server })
     await act(() => qc.refetchQueries({ queryKey: ['me'] }))
     expect(await screen.findByText('Login page')).toBeInTheDocument()
+  })
+
+  it('a development server that lets everyone in still opens without the sign-in service', async () => {
+    stubServices(() => new Response('', { status: 401 }), () => Response.json(person))
+    renderGuarded()
+    expect(await screen.findByText('Protected train page')).toBeInTheDocument()
   })
 
   it('a failure keeps someone known before', async () => {

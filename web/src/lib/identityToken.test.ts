@@ -3,8 +3,10 @@ import { getIdentityToken, clearIdentityToken } from './identityToken'
 
 vi.mock('./authClient', () => ({ AUTH_URL: 'https://auth.example.com' }))
 
+const header = btoa('{"alg":"EdDSA"}')
+
 function jwtWithExp(exp: number): string {
-  return `header.${btoa(JSON.stringify({ exp }))}.sig`
+  return `${header}.${btoa(JSON.stringify({ exp }))}.c2ln`
 }
 
 function mockTokenFetch(token: string) {
@@ -63,7 +65,15 @@ describe('getIdentityToken', () => {
     ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a 503', async () => ({ ok: false, status: 503 })],
     ['an unreadable token', async () => ({ ok: true, json: async () => ({ token: 'a.b.c' }) })],
-    ['a token without an expiry', async () => ({ ok: true, json: async () => ({ token: `h.${btoa('{}')}.s` }) })],
+    ['a token without an expiry', async () => ({ ok: true, json: async () => ({ token: `${header}.${btoa('{}')}.c2ln` }) })],
+    ...['', 'h'].map((bad): [string, () => Promise<unknown>] => [
+      `a token with the header "${bad}"`,
+      async () => ({ ok: true, json: async () => ({ token: jwtWithExp(4_000_000_000).replace(header, bad) }) }),
+    ]),
+    ...['', '*'].map((bad): [string, () => Promise<unknown>] => [
+      `a token with the signature "${bad}"`,
+      async () => ({ ok: true, json: async () => ({ token: jwtWithExp(4_000_000_000).replace('c2ln', bad) }) }),
+    ]),
   ])('%s is a failure, and requests at once ask once in 30 seconds', async (_, answer) => {
     const f = vi.fn(answer)
     vi.stubGlobal('fetch', f)
@@ -83,8 +93,8 @@ describe('getIdentityToken', () => {
     const exp = Math.floor(Date.now() / 1000) + 900
     const payload = btoa(JSON.stringify({ name: '???>>>~~~', exp })).replace(/\+/g, '-').replace(/\//g, '_')
     expect(payload).toMatch(/[-_]/)
-    mockTokenFetch(`h.${payload}.s`)
-    expect(await getIdentityToken()).toBe(`h.${payload}.s`)
+    mockTokenFetch(`${header}.${payload}.c2ln`)
+    expect(await getIdentityToken()).toBe(`${header}.${payload}.c2ln`)
   })
 
   it('clearIdentityToken drops both the cache and the backoff', async () => {
