@@ -1,37 +1,32 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { makeExercise } from '../test/utils'
-import { api } from './api'
-import { getIdentityToken } from './identityToken'
-
-// No shared-identity token by default — requests ride the legacy cookie path
-// with bare JSON headers. Individual tests flip the mock to assert the
-// Authorization header attaches.
-vi.mock('./identityToken', () => ({
-  getIdentityToken: vi.fn().mockResolvedValue(null),
-  clearIdentityToken: vi.fn(),
-}))
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { makeExercise, signInToken, stubFetch } from '../test/utils'
+import { api, SignedOutError } from './api'
+import { clearIdentityToken } from './identityToken'
 
 function mockFetch(opts: { ok?: boolean; status?: number; statusText?: string; json?: unknown } = {}) {
-  const f = vi.fn().mockResolvedValue({
+  return stubFetch(async () => ({
     ok: opts.ok ?? true,
     status: opts.status ?? 200,
     statusText: opts.statusText ?? 'OK',
     json: async () => opts.json ?? {},
-  } as Response)
-  vi.stubGlobal('fetch', f)
-  return f
+  } as Response))
 }
+
+beforeEach(clearIdentityToken)
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('req helper', () => {
-  it('GETs and returns parsed JSON with JSON headers', async () => {
-    const f = mockFetch({ json: [{ id: 1 }] })
+  it('GETs and returns parsed JSON, with JSON headers and the token', async () => {
+    const token = signInToken()
+    const f = stubFetch(async () => Response.json([{ id: 1 }]), async () => Response.json({ token }))
     const r = await api.listTemplates()
     expect(r).toEqual([{ id: 1 }])
     expect(f).toHaveBeenCalledWith(
       '/app/api/templates',
-      expect.objectContaining({ headers: { 'Content-Type': 'application/json' } }),
+      expect.objectContaining({
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      }),
     )
   })
 
@@ -41,15 +36,14 @@ describe('req helper', () => {
   })
 
   it('falls back to statusText when the error body is not JSON', async () => {
-    const f = vi.fn().mockResolvedValue({
+    stubFetch(async () => ({
       ok: false,
       status: 500,
       statusText: 'Server Error',
       json: async () => {
         throw new Error('not json')
       },
-    } as unknown as Response)
-    vi.stubGlobal('fetch', f)
+    } as unknown as Response))
     await expect(api.getSettings()).rejects.toThrow('500: Server Error')
   })
 
@@ -78,17 +72,55 @@ describe('req helper', () => {
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body as string)).toEqual({ template_id: 7 })
   })
+})
 
-  it('attaches the shared-identity bearer when a token is available', async () => {
-    vi.mocked(getIdentityToken).mockResolvedValueOnce('jwt-123')
-    const f = mockFetch({ json: [] })
-    await api.listTemplates()
-    expect(f).toHaveBeenCalledWith(
-      '/app/api/templates',
-      expect.objectContaining({
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer jwt-123' },
-      }),
-    )
+describe('the end of a session', () => {
+  const page = { pathname: '/app/train', href: '' }
+  const refuse = async () => Response.json({ detail: 'Not authenticated' }, { status: 401 })
+
+  beforeEach(() => {
+    Object.assign(page, { pathname: '/app/train', href: '' })
+    vi.stubGlobal('location', page)
+  })
+
+  it('someone whose session has ended still sees their data', async () => {
+    const server = stubFetch(async () => Response.json({}), async () => new Response(null, { status: 401 }))
+    await expect(api.getMe()).rejects.toThrow(SignedOutError)
+    expect(page.href).toBe('') // RequireAuth goes there
+    await expect(api.listTemplates()).rejects.toThrow(/^401:/)
+    expect(page.href).toBe('/app/login')
+    expect(server).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a 503', async () => new Response(null, { status: 503 })],
+    ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['an unreadable token', async () => Response.json({ token: 'x' })],
+  ])('trouble of the sign-in service ends a good session: %s', async (_, signIn) => {
+    const server = stubFetch(refuse, signIn)
+    for (const call of [api.getMe, api.listTemplates]) {
+      const error = await call().catch((err: unknown) => err)
+      expect(error).toEqual(new Error('401: Not authenticated'))
+      expect(error).not.toBeInstanceOf(SignedOutError)
+    }
+    expect(server).toHaveBeenCalledTimes(2)
+    for (const [, init] of server.mock.calls) expect(init?.headers).not.toHaveProperty('Authorization')
+    expect(page.href).toBe('')
+  })
+
+  it('a session that the server refuses goes on', async () => {
+    stubFetch(refuse)
+    await expect(api.getMe()).rejects.toThrow(SignedOutError)
+    expect(page.href).toBe('')
+    await expect(api.listTemplates()).rejects.toThrow(SignedOutError)
+    expect(page.href).toBe('/app/login')
+  })
+
+  it('the sign-in page loads itself again and again', async () => {
+    page.pathname = '/app/login'
+    stubFetch(refuse)
+    await expect(api.listTemplates()).rejects.toThrow(SignedOutError)
+    expect(page.href).toBe('')
   })
 })
 

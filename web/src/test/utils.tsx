@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { vi } from 'vitest'
 import type {
   ActiveObjective,
   ActivityDetail,
@@ -50,6 +51,21 @@ export async function clickEnabledButton(name: string | RegExp) {
   })
   fireEvent.click(button)
   return button
+}
+
+/** A token as the sign-in service gives it, as far as the app reads it. */
+export const signInToken = (exp: unknown = Math.floor(Date.now() / 1000) + 900) =>
+  `header.${btoa(JSON.stringify({ exp })).replaceAll('=', '')}.sig`
+
+/** Sets what the sign-in service and the server answer. Returns the server's `fetch`, which sees only the app's own calls. */
+export function stubFetch(
+  server: (url: string, init?: RequestInit) => Promise<Response>,
+  signIn: () => Promise<Response> = async () => Response.json({ token: signInToken() }),
+) {
+  const calls = vi.fn(server)
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url.endsWith('/api/auth/token') ? signIn() : calls(url, init))
+  return calls
 }
 
 /** Render a component with react-query + router providers (retries off for tests). */

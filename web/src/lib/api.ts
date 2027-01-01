@@ -31,15 +31,35 @@ import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
 
-// Paths whose own 401 is an expected, handled state — never auto-redirect for
-// these (avoids a loop: useAuth's own "am I logged in" probe 401s by design
-// for a fresh visitor, and RequireAuth already redirects off that result).
+// The path for which being signed out is an expected, handled state — never
+// auto-redirect for it (avoids a loop: useAuth asks it "am I logged in" for a
+// fresh visitor too, and RequireAuth already redirects off that result).
 const AUTH_PROBE_PATH = '/auth/me'
+
+/** Nobody is signed in: the sign-in service says so, or the server refused the token. */
+export class SignedOutError extends Error {
+  constructor() {
+    super('401: Not signed in')
+  }
+}
+
+// A session that ends mid-use anywhere in the app forces re-login — without
+// this, every call site would need its own check.
+function endSession(path: string): never {
+  if (path !== AUTH_PROBE_PATH && !location.pathname.startsWith('/app/login')) {
+    window.location.href = '/app/login'
+  }
+  throw new SignedOutError()
+}
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Shared-identity bearer — the sole auth path since the
   // phase-2 cutover retired the legacy vires_session cookie.
-  const token = await getIdentityToken()
+  // After an error there is no token, but the request still goes out: without a
+  // connection the service worker can answer it from what the phone kept.
+  const token = await getIdentityToken().catch(() => undefined)
+  // After a clear no it doesn't, or a kept answer could hide that no.
+  if (token === null) return endSession(path)
   const res = await fetch(BASE + path, {
     ...init,
     headers: {
@@ -48,15 +68,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
-  // A session that expires mid-use anywhere else in the app forces
-  // re-login — without this, every call site would need its own 401 check.
-  if (
-    res.status === 401 &&
-    path !== AUTH_PROBE_PATH &&
-    !location.pathname.startsWith('/app/login')
-  ) {
-    window.location.href = '/app/login'
-  }
+  // Without a token a 401 says nothing about the session.
+  if (res.status === 401 && token) return endSession(path)
   if (!res.ok) {
     let detail = res.statusText
     try {

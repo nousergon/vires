@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from './api'
+import { api, SignedOutError } from './api'
 
 /** Current logged-in identity, or `null` once resolved-and-unauthenticated.
  * `isLoading` distinguishes "haven't checked yet" from "checked, logged
@@ -7,7 +7,12 @@ import { api } from './api'
 export function useAuth() {
   const { data, isLoading } = useQuery({
     queryKey: ['me'],
-    queryFn: api.getMe,
+    // "Nobody" is an answer, not an error: after an error the person known before would stay.
+    queryFn: () =>
+      api.getMe().catch((err: unknown) => {
+        if (err instanceof SignedOutError) return null
+        throw err
+      }),
     retry: false,
     staleTime: 60_000,
   })
