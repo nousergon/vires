@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import { once } from 'node:events';
-import fs, { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -142,6 +143,43 @@ test('a reader finds half a record', (t) => {
   assert.throws(() => writeRecord(file, night(undefined)), /ENOSPC/);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), night(same));
   assert.deepEqual(readdirSync(folder), ['record.json']);
+});
+
+test('the record is written through a link, or over a file, that was already beside it', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'vires-record-'));
+  const file = join(folder, 'record.json');
+  const uuid = crypto.randomUUID;
+  t.after(() => {
+    crypto.randomUUID = uuid;
+    syncBuiltinESMExports();
+    rmSync(folder, { recursive: true });
+  });
+  writeRecord(file, night(same));
+  crypto.randomUUID = () => '0-0-0-0-0';
+  syncBuiltinESMExports();
+  symlinkSync(file, `${file}.0-0-0-0-0`);
+  assert.throws(() => writeRecord(file, night(undefined)), /EEXIST/);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), night(same));
+  assert.deepEqual(readdirSync(folder), ['record.json', 'record.json.0-0-0-0-0']);
+});
+
+test('the record replaces the database', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'vires-record-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const [live, link] = [join(folder, 'vires.db'), join(folder, 'link')];
+  writeFileSync(live, 'recorded');
+  symlinkSync(live, link);
+  const runs = [
+    [live, live],
+    [live, link],
+    [link, live],
+    [link, `${live}-wal`],
+  ].map(([database = '', file = '']) =>
+    once(spawn(process.execPath, ['server/compare.ts', database, 'uvicorn', file, 'night']), 'exit'),
+  );
+  for (const [code] of await Promise.all(runs)) assert.equal(code, 1);
+  assert.equal(readFileSync(live, 'utf8'), 'recorded');
+  assert.deepEqual(readdirSync(folder), ['link', 'vires.db']);
 });
 
 test('the program ends well without a record, or badly with one', async (t) => {

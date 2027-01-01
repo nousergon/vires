@@ -7,11 +7,23 @@
  *     node compare.mjs vires.db /path/to/uvicorn record.json NAME
  */
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { text } from 'node:stream/consumers';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -299,14 +311,32 @@ export function nightRecord(name: string, began: Date, ended: Date, result: unkn
 
 /** Writes beside the earlier record and then renames, so that a reader finds the one or the other, never a half. */
 export function writeRecord(file: string, record: NightRecord) {
-  const beside = `${file}.${process.pid}`; // Two runs at once don't write into each other's.
+  const beside = `${file}.${randomUUID()}`;
+  const own = openSync(beside, 'wx'); // Never a file or a link that is already there, so what is removed below is ours.
   try {
-    writeFileSync(beside, `${JSON.stringify(record)}\n`, { flush: true });
+    try {
+      writeFileSync(own, `${JSON.stringify(record)}\n`, { flush: true });
+    } finally {
+      closeSync(own);
+    }
     renameSync(beside, file);
   } catch (error) {
     rmSync(beside, { force: true });
     throw error;
   }
+}
+
+/** Whether a record there would replace the database or a file that SQLite keeps beside it, by whatever name. */
+function replacesDatabase(file: string, database: string): boolean {
+  const real = existsSync(database) ? realpathSync(database) : database;
+  const same = (one: string, other: string) => {
+    if (!existsSync(one) || !existsSync(other)) return false;
+    const [a, b] = [statSync(one), statSync(other)];
+    return a.dev === b.dev && a.ino === b.ino;
+  };
+  return ['', '-wal', '-shm', '-journal']
+    .map((end) => `${real}${end}`)
+    .some((kept) => same(file, kept) || (basename(file) === basename(kept) && same(dirname(file), dirname(kept))));
 }
 
 async function main(database: string, uvicorn: string): Promise<Result> {
@@ -381,6 +411,7 @@ if (import.meta.main) {
   const [database, uvicorn, file, name] = process.argv.slice(2);
   if (!database || !uvicorn || !file || !name)
     throw new Error('Usage: node compare.mjs vires.db /path/to/uvicorn record.json NAME');
+  if (replacesDatabase(file, database)) throw new Error('The record would replace the database');
   const began = new Date();
   const result = await main(database, uvicorn).catch((error: unknown) => {
     logError('not compared', error);
