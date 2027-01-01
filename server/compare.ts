@@ -1,29 +1,17 @@
 /**
  * Asks the Python server and this one for everything they show, on two copies of one database, and says where their
- * answers differ. The record it writes says whether they are the same, the places where not, and how many rows each
- * table has. It exits with 0 when it wrote the record, whatever that says, and with 1 when it could not.
- * It never tells what someone recorded. Run every night until the switch, then it goes with the Python server.
+ * answers differ. The last line it prints says whether they are the same, the places where not, and how many rows each
+ * table has.
+ * It never prints what someone recorded. Run every night until the switch, then it goes with the Python server.
  *
- *     node compare.mjs vires.db /path/to/uvicorn record.json NAME
+ *     node compare.mjs vires.db /path/to/uvicorn
  */
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import {
-  closeSync,
-  copyFileSync,
-  existsSync,
-  mkdtempSync,
-  openSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { type IncomingMessage, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { text } from 'node:stream/consumers';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -44,55 +32,11 @@ const START_SECONDS = 120;
 const DAY = 86_400_000;
 
 /** Why nothing was compared, in words of ours. */
-export class CannotCompare extends Error {}
+class CannotCompare extends Error {}
 
 type Answer = { status: number; body: unknown };
 export type Ask = (path: string) => Promise<Answer>;
-
-const Difference = z.object({ where: z.string(), times: z.int().positive(), example: z.string() });
-type Difference = z.infer<typeof Difference>;
-
-/** What a finished comparison knows. */
-const Result = z.object({
-  live_release: z.string().min(1),
-  asked: z.int().positive(),
-  answer_ms: z.number().nonnegative(),
-  live_answer_ms: z.number().nonnegative(),
-  differences: z.array(Difference),
-  rows: z.record(z.string(), z.int().nonnegative()),
-});
-type Result = z.infer<typeof Result>;
-
-/** What the program writes. The live server is the Python one. */
-const NightRecord = z.object({
-  schema_version: z.literal(1),
-  check_id: z.string().min(1),
-  label: z.literal('Old and new Vires'),
-  status: z.enum(['ok', 'attention']),
-  ran_at: z.iso.datetime(),
-  generated_utc: z.iso.datetime(),
-  cadence_minutes: z.literal(1440),
-  deep_link: z.null(),
-  summary: z.string().max(1000),
-  findings: z.array(z.object({ key: z.string(), detail: z.string() })),
-  rows: z.array(
-    z.discriminatedUnion('table', [
-      z.object({ table: z.literal('recorded'), key: z.string(), rows: z.int().nonnegative() }),
-      z.object({
-        table: z.literal('day'),
-        key: z.iso.date(),
-        day: z.iso.date(),
-        release: z.string(),
-        live_release: Result.shape.live_release.nullable(),
-        asked: Result.shape.asked.nullable(),
-        differences: z.int().nonnegative().nullable(),
-        answer_ms: Result.shape.answer_ms.nullable(),
-        live_answer_ms: Result.shape.live_answer_ms.nullable(),
-      }),
-    ]),
-  ),
-});
-type NightRecord = z.infer<typeof NightRecord>;
+type Difference = { where: string; times: number; example: string };
 
 /** Every address that shows something, with each id in the database. Another person's id must be refused by both. */
 export function addresses(db: Database, today: Date): string[] {
@@ -264,82 +208,7 @@ async function python(uvicorn: string, socket: string, env: Record<string, strin
   throw new CannotCompare('the Python server ended, or did not answer');
 }
 
-/** The record of a run, from its result or from the error that ended it. What is not a whole result compared nothing. */
-export function nightRecord(name: string, began: Date, ended: Date, result: unknown): NightRecord {
-  const { data } = Result.safeParse(result);
-  let findings = data?.differences.map(({ where, times, example }) => ({
-    key: where,
-    detail: `times: ${times}, for example ${example}`,
-  }));
-  let summary = findings?.length ? `places that differ: ${findings.length}` : 'both show the same';
-  if (!findings) {
-    let reason = 'the result does not fit the form';
-    if (result instanceof Error) reason = 'the comparison ended with an error';
-    if (result instanceof CannotCompare) reason = result.message;
-    findings = [{ key: 'compare', detail: reason }];
-    summary = `not compared: ${reason}`;
-  }
-  // The date where the program runs, not in UTC.
-  const day = new Date(began.getTime() - began.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-  return NightRecord.parse({
-    schema_version: NightRecord.shape.schema_version.value,
-    check_id: name,
-    label: NightRecord.shape.label.value,
-    status: findings.length ? 'attention' : 'ok',
-    ran_at: began.toISOString(),
-    generated_utc: ended.toISOString(),
-    cadence_minutes: NightRecord.shape.cadence_minutes.value,
-    deep_link: null,
-    summary,
-    findings,
-    rows: [
-      ...Object.entries(data?.rows ?? {}).map(([key, rows]) => ({ table: 'recorded', key, rows })),
-      {
-        table: 'day',
-        key: day,
-        day,
-        release: version,
-        live_release: data?.live_release ?? null,
-        asked: data?.asked ?? null,
-        differences: data?.differences.length ?? null,
-        answer_ms: data?.answer_ms ?? null,
-        live_answer_ms: data?.live_answer_ms ?? null,
-      },
-    ],
-  });
-}
-
-/** Writes beside the earlier record and then renames, so that a reader finds the one or the other, never a half. */
-export function writeRecord(file: string, record: NightRecord) {
-  const beside = `${file}.${randomUUID()}`;
-  const own = openSync(beside, 'wx'); // Never a file or a link that is already there, so what is removed below is ours.
-  try {
-    try {
-      writeFileSync(own, `${JSON.stringify(record)}\n`, { flush: true });
-    } finally {
-      closeSync(own);
-    }
-    renameSync(beside, file);
-  } catch (error) {
-    rmSync(beside, { force: true });
-    throw error;
-  }
-}
-
-/** Whether a record there would replace the database or a file that SQLite keeps beside it, by whatever name. */
-function replacesDatabase(file: string, database: string): boolean {
-  const real = existsSync(database) ? realpathSync(database) : database;
-  const same = (one: string, other: string) => {
-    if (!existsSync(one) || !existsSync(other)) return false;
-    const [a, b] = [statSync(one), statSync(other)];
-    return a.dev === b.dev && a.ino === b.ino;
-  };
-  return ['', '-wal', '-shm', '-journal']
-    .map((end) => `${real}${end}`)
-    .some((kept) => same(file, kept) || (basename(file) === basename(kept) && same(dirname(file), dirname(kept))));
-}
-
-async function main(database: string, uvicorn: string): Promise<Result> {
+async function main(database: string, uvicorn: string) {
   const folder = mkdtempSync(join(tmpdir(), 'vires-compare-'));
   const file = (name: string) => join(folder, name);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
@@ -390,38 +259,27 @@ async function main(database: string, uvicorn: string): Promise<Result> {
   }
   const asked = paths.length * users.length;
   const mean = (ms: number) => Math.round((ms / asked) * 10) / 10;
-  return {
-    live_release: release,
-    asked,
-    answer_ms: mean(spent.new),
-    live_answer_ms: mean(spent.old),
-    differences: [...found.values()],
-    rows: rows(db),
-  };
-}
-
-/** Only what kind of error and where: its message can hold what someone recorded. */
-function logError(step: string, error: unknown) {
-  const { name, stack } = error instanceof Error ? error : { name: 'unknown', stack: '' };
-  const at = stack?.split('\n').find((line) => line.startsWith('    at '));
-  log(step, { reason: error instanceof CannotCompare ? error.message : name, at: at?.trim() ?? '' });
+  console.log(
+    JSON.stringify({
+      same: found.size === 0,
+      asked,
+      releases: { old: release, new: version },
+      answer_ms: { old: mean(spent.old), new: mean(spent.new) },
+      differences: [...found.values()],
+      rows: rows(db),
+    }),
+  );
+  if (found.size) process.exitCode = 1;
 }
 
 if (import.meta.main) {
-  const [database, uvicorn, file, name] = process.argv.slice(2);
-  if (!database || !uvicorn || !file || !name)
-    throw new Error('Usage: node compare.mjs vires.db /path/to/uvicorn record.json NAME');
-  if (replacesDatabase(file, database)) throw new Error('The record would replace the database');
-  const began = new Date();
-  const result = await main(database, uvicorn).catch((error: unknown) => {
-    logError('not compared', error);
-    return error;
-  });
-  try {
-    writeRecord(file, nightRecord(name, began, new Date(), result));
-  } catch (error) {
-    logError('record not written', error);
+  const [database, uvicorn] = process.argv.slice(2);
+  if (!database || !uvicorn) throw new Error('Usage: node compare.mjs vires.db /path/to/uvicorn');
+  await main(database, uvicorn).catch((error: unknown) => {
+    // Only what kind of error and where: its message can hold what someone recorded.
+    const { name, stack } = error instanceof Error ? error : { name: 'unknown', stack: '' };
+    const at = stack?.split('\n').find((line) => line.startsWith('    at '));
+    log('not compared', { reason: error instanceof CannotCompare ? error.message : name, at: at?.trim() ?? '' });
     process.exit(1);
-  }
-  process.exit(0); // After an error a server can still be running.
+  });
 }

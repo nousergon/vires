@@ -37,7 +37,7 @@ const owned = 'user_id = ? AND tenant_id = ? AND id = ?';
 const fields =
   "p.id, p.name, p.goal_text, NULLIF(json_extract(p.spec, '$.coach_summary'), '') AS coach_summary, p.objective_id, p.start_date, p.end_date, p.status";
 
-function plannedWorkout(db: Database) {
+export function plannedWorkout(db: Database) {
   const planned = row(
     db,
     Header,

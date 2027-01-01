@@ -8,7 +8,7 @@ Vires is moving from a Python server to one in TypeScript. Until the switch, bot
 | `server`        | The start, sign-in, the database and the log                                     |
 | `server/routes` | One file per part of the app: its addresses and its SQL. `app.ts` has a line for each |
 | `server/core`   | Calculations: a plan to workouts, the next weight, moving a missed day. It arrives with the first one |
-| `server/compare.ts` | Asks both servers for everything they show, on copies of one database, and writes a record of where they differ. It runs every night until the switch and goes with the Python version |
+| `server/compare.ts` | Asks both servers for everything they show, on copies of one database, and says where they differ. It runs every night until the switch and goes with the Python version |
 | `web`           | The screens                                                                      |
 | `test`          | The tests of `server` and `shared`. `sample.ts` has the invented database and a signed-in user |
 | `test/answers`  | What the Python version answers. `sample.sql` is an invented database, `requests.json` has requests to it with their answers and what they save, the others have cases for one calculation each. A TypeScript test uses a file as soon as its part is built |

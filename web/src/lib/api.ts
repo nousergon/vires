@@ -25,7 +25,7 @@ import type { Settings } from '../../../shared/settings'
 import type {
   ActivityTemplate,
   SessionExercise, SessionExerciseIn, SessionExerciseReorder, SessionExerciseReplace, SessionExerciseUpdate,
-  SetEntry, SetIn, SetUpdate, WorkoutSession, WorkoutStart, WorkoutSummary,
+  SetEntry, SetIn, SetUpdate, WorkoutFinish, WorkoutSession, WorkoutStart, WorkoutSummary,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
@@ -160,10 +160,7 @@ export const api = {
     }),
   // Optionally records the end-of-workout 1–10 energy/intensity/challenge
   // self-report; omit the body to just close the session out.
-  finishWorkout: (
-    id: number,
-    body?: { energy_level?: number; workout_intensity?: number; challenge_level?: number },
-  ) =>
+  finishWorkout: (id: number, body?: WorkoutFinish) =>
     req<WorkoutSession>(`/workouts/${id}/finish`, {
       method: 'POST',
       body: body ? JSON.stringify(body) : undefined,

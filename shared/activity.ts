@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EpisodeFields } from './limits.ts';
 import { Integer } from './routine.ts';
-import { ActivityDetail, SessionExerciseIn, WorkoutStart } from './workout.ts';
+import { ActivityDetail, SessionExerciseIn, WorkoutFinish, WorkoutStart } from './workout.ts';
 
 const Terrain = z.enum(['treadmill', 'road', 'trail', 'offtrail', 'snow']);
 export type Terrain = z.infer<typeof Terrain>;
@@ -11,7 +11,6 @@ export type RouteSource = z.infer<typeof RouteSource>;
 const Day = EpisodeFields.shape.onset_date;
 const Time = z.iso.datetime({ local: true, offset: true }).refine((time) => !time.startsWith('0000'));
 const Name = z.string().min(1);
-const Rating = Integer.pipe(z.int().min(1).max(10)).nullish();
 const NumberInput = SessionExerciseIn.shape.target_weight.unwrap().unwrap();
 const Distance = NumberInput.pipe(z.number().nonnegative()).nullable();
 const Weight = NumberInput.pipe(z.number().positive()).nullable();
@@ -61,9 +60,7 @@ const Update = ActivityFields.partial().extend({
   ended_at: Time.nullish(),
   notes: z.string().nullish(),
   tags: WorkoutStart.shape.tags,
-  energy_level: Rating,
-  workout_intensity: Rating,
-  challenge_level: Rating,
+  ...WorkoutFinish.shape,
   regions: fields.regions.nullish(),
   intensity: fields.intensity.nullish(),
   terrain: Terrain.nullish(),
