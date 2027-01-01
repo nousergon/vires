@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -42,6 +43,15 @@ function emitVersionJson(buildId: string): Plugin {
       })
     },
   }
+}
+
+// The app opens without a connection only if the phone keeps the page and all that it loads. When the plugin finds a file
+// missing, or too large to keep, it only warns. So a build without one of them fails here.
+function checkKept(entries: { url: string }[]) {
+  const page = readFileSync(new URL('dist/index.html', import.meta.url), 'utf8')
+  const loads = [...page.matchAll(/(?:src|href)="\/app\/(assets\/[^"]+)"/g)].map(([, file]) => file)
+  const missing = ['index.html', ...loads].filter((file) => !entries.some(({ url }) => url === file))
+  if (!loads.length || missing.length) throw new Error(`The phone would not keep: ${missing.join(', ') || 'the code'}`)
 }
 
 // https://vite.dev/config/
@@ -89,6 +99,12 @@ export default defineConfig({
         ],
       },
       workbox: {
+        manifestTransforms: [
+          (manifest) => {
+            checkKept(manifest)
+            return { manifest }
+          },
+        ],
         // Layer our push / notificationclick handlers onto the generated SW
         // (keeps the offline precache; avoids an injectManifest migration).
         importScripts: ['/app/push-sw.js'],
