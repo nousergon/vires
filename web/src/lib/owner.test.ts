@@ -13,6 +13,18 @@ it('a full phone stops the sign-in, or keeps the person before as the owner', ()
   expect(owner()).toBeNull()
 })
 
+it('this tab goes on showing the person before', () => {
+  const changed = vi.fn()
+  window.addEventListener('storage', changed)
+  localStorage.clear()
+  setOwner('ann')
+  setOwner('ann')
+  expect(changed).not.toHaveBeenCalled() // else the page would load again at every token
+  setOwner('bob')
+  expect(changed).toHaveBeenCalledWith(expect.objectContaining({ key: 'vires.owner' }))
+  window.removeEventListener('storage', changed)
+})
+
 it('a browser that allows no storage stops the sign-in', () => {
   const refuse = () => {
     throw new DOMException('denied', 'SecurityError')

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import RequireAuth from './RequireAuth'
 import { api, SignedOutError } from '../lib/api'
 import { clearIdentityToken } from '../lib/identityToken'
+import { owner, setOwner } from '../lib/owner'
 import { clickEnabledButton, stubFetch } from '../test/utils'
 
 beforeEach(() => {
@@ -73,6 +74,17 @@ describe('RequireAuth', () => {
     )
     await clickEnabledButton('Try again')
     expect(await screen.findByText('Protected train page')).toBeInTheDocument()
+  })
+
+  it('a second failed check forgets whose sets wait on the phone', async () => {
+    setOwner('ann')
+    const signIn = vi.fn(async () => new Response(null, { status: 503 }))
+    stubFetch(async () => new Response(null, { status: 503 }), signIn)
+    renderGuarded()
+    await clickEnabledButton('Try again')
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(2))
+    await screen.findByRole('button', { name: 'Try again' })
+    expect(owner()).toBe('ann')
   })
 
   it('asks /auth/me offline and checks again on reconnect', async () => {

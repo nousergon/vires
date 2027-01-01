@@ -44,6 +44,13 @@ describe('getIdentityToken', () => {
     expect(owner()).toBe('ann')
   })
 
+  it('two requests at once, of which the older answers last and brings back the person before', async () => {
+    const token = signInToken()
+    const f = mockTokenFetch(token)
+    expect(await Promise.all([getIdentityToken(), getIdentityToken()])).toEqual([token, token])
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
   it('re-mints once the cached token is within the refresh margin', async () => {
     const shortLived = signInToken(Math.floor(Date.now() / 1000) + 90)
     const f = mockTokenFetch(shortLived)

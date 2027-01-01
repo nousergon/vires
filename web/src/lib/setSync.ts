@@ -81,11 +81,16 @@ export async function logSetOfflineFirst(
   return { queued: true }
 }
 
-/** Sends every waiting set of the current owner once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
-export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
+/**
+ * Sends every waiting set of the current owner once, the oldest first. Whatever the server answers, a set that it
+ * doesn't have stays. `owner` is whose sets `waiting` counts, if there are any.
+ */
+export async function drainQueue(
+  backend?: QueueBackend,
+): Promise<{ sent: number; waiting: number; owner?: string | null }> {
   const sets = await listPending(backend)
   // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
-  if (!online()) return { sent: 0, waiting: sets.length }
+  if (!online()) return { sent: 0, waiting: sets.length, owner: sets[0]?.owner }
   let sent = 0
   for (const { clientUuid, sessionId, seId, body, owner } of sets) {
     try {
@@ -97,5 +102,6 @@ export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number
     }
   }
   // Counted again: someone else can be signed in by now.
-  return { sent, waiting: (await listPending(backend)).length }
+  const left = await listPending(backend)
+  return { sent, waiting: left.length, owner: left[0]?.owner }
 }

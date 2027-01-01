@@ -10,7 +10,7 @@ export default function WaitingSets() {
   const { data, isError, refetch } = useQuery({
     queryKey: WAITING_SETS,
     queryFn: async () => {
-      const { sent, waiting } = await drainQueue()
+      const { sent, waiting, owner } = await drainQueue()
       if (sent) {
         // Else the open workout goes on without the set, and someone adds it again.
         const others = { predicate: ({ queryKey }: Query) => queryKey[0] !== WAITING_SETS[0] }
@@ -18,7 +18,7 @@ export default function WaitingSets() {
         await client.cancelQueries(others)
         void client.invalidateQueries(others)
       }
-      return waiting
+      return { waiting, owner }
     },
     refetchInterval: 60_000,
     // Without a connection it can still count.
@@ -26,11 +26,13 @@ export default function WaitingSets() {
     refetchOnReconnect: 'always',
     retry: false,
   })
-  if (!isError && !data) return null
+  if (!isError && !data?.waiting) return null
 
   async function forget() {
     if (!window.confirm('Remove the sets that were not sent? They are only on this phone.')) return
-    for (const { clientUuid } of await listPending()) await remove(clientUuid)
+    for (const { clientUuid, owner } of await listPending())
+      // Someone else can be signed in by now. The yes was not for their sets.
+      if (owner === data?.owner) await remove(clientUuid)
     await refetch()
   }
 
@@ -40,7 +42,7 @@ export default function WaitingSets() {
         "This phone can't store sets. Without a connection, they aren't saved."
       ) : (
         <>
-          Sets not sent yet: {data}. Vires tries again every minute.{' '}
+          Sets not sent yet: {data?.waiting}. Vires tries again every minute.{' '}
           <button className="font-semibold underline" onClick={() => void forget()}>
             Remove
           </button>

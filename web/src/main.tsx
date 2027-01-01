@@ -11,7 +11,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } },
 })
 
-// Someone signed in or out in another tab: this one still shows the person before, and holds their token.
+// Someone signed in or out in another tab, or this tab got the token of someone else: it still shows the person before.
 window.addEventListener('storage', ({ key }) => {
   if (key === OWNER_KEY) window.location.reload()
 })

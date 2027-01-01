@@ -14,12 +14,16 @@ export function owner(): string | null {
 
 /** Never throws, so that the sign-in goes on. */
 export function setOwner(id: string): void {
+  const before = owner()
+  if (before === id) return
   try {
     localStorage.setItem(OWNER_KEY, id)
   } catch {
     // The phone is full. Nobody is better than the person before.
     clearOwner()
   }
+  // The browser tells only the other tabs, but this one shows the person before too (main.tsx).
+  if (before !== null) window.dispatchEvent(new StorageEvent('storage', { key: OWNER_KEY }))
 }
 
 export function clearOwner(): void {

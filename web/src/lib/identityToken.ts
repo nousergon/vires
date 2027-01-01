@@ -13,8 +13,11 @@ import { clearOwner, setOwner } from './owner'
 let cached: { value: string; exp: number } | null = null
 // How and when the last try ended, if not with a token. Without an error it was a clear no.
 let failed: { at: number; error?: Error } | null = null
-// Ends the requests under way at a sign-out: a late answer would undo it.
-let requests = new AbortController()
+// The request under way. Every caller waits for the same one: of two, the older could answer last and bring back the
+// person before.
+let underWay: Promise<string | null> | null = null
+// Ends that request at a sign-out: a late answer would undo it.
+let untilSignOut = new AbortController()
 
 // Refresh when less than a minute of validity remains — a token that expires
 // mid-request is a pointless 401 round-trip.
@@ -31,7 +34,14 @@ export async function getIdentityToken(): Promise<string | null> {
     if (failed.error) throw failed.error
     return null
   }
-  const { signal } = requests
+  const { signal } = untilSignOut
+  underWay ??= requestToken(signal).finally(() => {
+    if (!signal.aborted) underWay = null
+  })
+  return underWay
+}
+
+async function requestToken(signal: AbortSignal): Promise<string | null> {
   try {
     const res = await fetch(`${AUTH_URL}/api/auth/token`, { credentials: 'include', signal })
     signal.throwIfAborted()
@@ -59,9 +69,16 @@ export async function getIdentityToken(): Promise<string | null> {
   }
 }
 
+/** Lets the next call ask again at once. Who is signed in stays. */
+export function skipBackoff(): void {
+  failed = null
+}
+
+/** For a sign-out. */
 export function clearIdentityToken(): void {
-  requests.abort()
-  requests = new AbortController()
+  untilSignOut.abort()
+  untilSignOut = new AbortController()
+  underWay = null
   cached = null
   failed = null
   clearOwner()

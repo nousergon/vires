@@ -73,6 +73,18 @@ it('sets are removed without a yes', async () => {
   expect(remove).toHaveBeenCalledWith('a')
 })
 
+it("a yes for one person's sets removes those of another who has signed in since", async () => {
+  vi.mocked(drainQueue).mockResolvedValue({ sent: 0, waiting: 1, owner: 'ann' })
+  vi.mocked(listPending).mockResolvedValue([{ clientUuid: 'b', owner: 'bob' } as never])
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  renderWithProviders(<WaitingSets />)
+  await after(10)
+  fireEvent.click(screen.getByText('Remove'))
+  await after(10)
+  expect(drainQueue).toHaveBeenCalledTimes(2) // counts again
+  expect(remove).not.toHaveBeenCalled()
+})
+
 it('nobody hears that the phone has no storage', async () => {
   vi.mocked(drainQueue).mockRejectedValue(new Error('no'))
   renderWithProviders(<WaitingSets />)

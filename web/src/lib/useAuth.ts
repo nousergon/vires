@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Me } from '../../../shared/me'
 import { api, SignedOutError } from './api'
-import { clearIdentityToken } from './identityToken'
+import { skipBackoff } from './identityToken'
 
 export function useAuth() {
   const { data, isFetching, isError, isFetched, refetch } = useQuery({
@@ -22,7 +22,7 @@ export function useAuth() {
   })
 
   function retry() {
-    clearIdentityToken()
+    skipBackoff()
     void refetch()
   }
 

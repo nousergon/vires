@@ -131,7 +131,7 @@ describe('sending the sets that wait', () => {
     for (const message of ['Failed to fetch', '401: Not authenticated', '404: Workout not found', '503: Down'])
       for (let i = 0; i < 5; i++) {
         logSet.mockRejectedValueOnce(new Error(message))
-        expect(await drainQueue(backend), message).toEqual({ sent: 0, waiting: 1 })
+        expect(await drainQueue(backend), message).toEqual({ sent: 0, waiting: 1, owner: 'ann' })
       }
     expect(await count(backend)).toBe(1)
   })
@@ -140,7 +140,7 @@ describe('sending the sets that wait', () => {
     await waitingSet()
     setOnline(false)
     const logSet = vi.spyOn(api, 'logSet')
-    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1 })
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1, owner: 'ann' })
     expect(logSet).not.toHaveBeenCalled()
   })
 
@@ -148,7 +148,7 @@ describe('sending the sets that wait', () => {
     await waitingSet()
     await waitingSet()
     vi.spyOn(api, 'logSet').mockRejectedValueOnce(new Error('503: Down')).mockResolvedValue({ id: 1 } as never)
-    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1 })
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1, owner: 'ann' })
     expect(await count(backend)).toBe(1)
   })
 
@@ -158,7 +158,7 @@ describe('sending the sets that wait', () => {
     expect((await logSetOfflineFirst(1, 2, { reps: 5 }, backend)).queued).toBe(true) // the token makes Bob the owner
     expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 0 })
     setOwner('ann')
-    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1 })
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 1, owner: 'ann' })
     expect(server).not.toHaveBeenCalled()
 
     clearIdentityToken()
