@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Objective } from '../../lib/api'
+import { withWriteFailure } from '../../lib/writeFailure'
 
 export function GeneralObjectivesSection({
   onEdit,
@@ -14,7 +15,7 @@ export function GeneralObjectivesSection({
 
   async function remove(o: Objective) {
     if (!confirm(`Delete "${o.name}"? Its plans + history stay.`)) return
-    await api.deleteObjective(o.id)
+    if (!(await withWriteFailure('delete that objective', () => api.deleteObjective(o.id)))) return
     qc.invalidateQueries({ queryKey: ['active-objective'] })
     qc.invalidateQueries({ queryKey: ['objectives'] })
   }
@@ -91,7 +92,7 @@ export function ProgramsSection({
 
   async function remove(id: number) {
     if (!confirm('Delete this program? Completed workouts stay in your history.')) return
-    await api.deleteProgram(id)
+    if (!(await withWriteFailure('delete that program', () => api.deleteProgram(id)))) return
     onChanged()
   }
 

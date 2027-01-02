@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type CalendarEntry, type Objective } from '../../lib/api'
+import { withWriteFailure } from '../../lib/writeFailure'
 import { Button } from '../ui'
 import AilmentsPanel from '../AilmentsPanel'
 import { GeneralObjectivesSection } from './GoalsAndPrograms'
@@ -64,7 +65,7 @@ export function AgendaSection({
       )
     )
       return
-    await api.deleteObjective(o.id)
+    if (!(await withWriteFailure('delete that objective', () => api.deleteObjective(o.id)))) return
     qc.invalidateQueries({ queryKey: ['active-objective'] })
     qc.invalidateQueries({ queryKey: ['objectives'] })
   }
