@@ -79,6 +79,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
+      'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
     },
   }).catch(() => {
     throw new FetchError('Failed to fetch')
