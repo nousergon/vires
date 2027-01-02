@@ -147,7 +147,7 @@ export function goals({ db, now }: Outside) {
     .get('/objectives', (c) => c.json(list(c.var)))
     .get('/objectives/active', (c) => {
       const { user, tenant } = c.var;
-      const context = focus(list(c.var), now().toISOString().slice(0, 10));
+      const context = focus(list(c.var), c.var.dayOf(now()));
       const active: shapes.ActiveObjective = {
         ...context,
         constraints: Limit.array().parse(constraints.all(user, tenant)),
