@@ -154,14 +154,6 @@ export function firePing(prefs: Pick<TimerAlertPrefs, 'timer_sound' | 'timer_vib
   if (prefs.timer_vibration) vibrate()
 }
 
-/** Ask for notification permission (call when the user enables the toggle). */
-export async function requestNotificationPermission(): Promise<boolean> {
-  if (typeof Notification === 'undefined') return false
-  if (Notification.permission === 'granted') return true
-  if (Notification.permission === 'denied') return false
-  return (await Notification.requestPermission()) === 'granted'
-}
-
 export interface Countdown {
   remaining: number // seconds remaining (0 when idle/done)
   total: number // seconds the current countdown was started with (for a progress bar)

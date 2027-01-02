@@ -53,6 +53,20 @@ describe('SettingsPage', () => {
     expect(update.mock.calls[0][0]).toMatchObject({ timer_vibration: false })
   })
 
+  it.each([true, false])("saving the settings turns someone's stored choice off (%s)", async (stored) => {
+    mockApis()
+    const loaded = { ...LOADED, timer_notification: stored }
+    vi.spyOn(api, 'getSettings').mockResolvedValue(loaded)
+    const update = vi.spyOn(api, 'updateSettings').mockResolvedValue(loaded)
+    renderWithProviders(<SettingsPage />)
+    await screen.findByDisplayValue('111') // settings loaded
+    expect(screen.queryByText('Notification')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Sound')) // was on -> off
+    fireEvent.click(screen.getByText('Save settings'))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0][0]).toEqual({ ...loaded, timer_sound: false })
+  })
+
   it('sets preferred training days and saves', async () => {
     mockApis()
     const update = vi.spyOn(api, 'updateSettings').mockResolvedValue(LOADED)
