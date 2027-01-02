@@ -41,6 +41,15 @@ export function Spinner() {
   )
 }
 
+export function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="py-16 text-center text-slate-300">
+      <p className="mb-3">Couldn't load this. Check the connection.</p>
+      <Button variant="secondary" onClick={() => onRetry()}>Try again</Button>
+    </div>
+  )
+}
+
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
     <div className="py-16 text-center text-slate-400">

@@ -9,7 +9,7 @@ import {
 import { reportWriteFailure } from '../lib/writeFailure'
 import { useSettings } from '../lib/useSettings'
 import { fmtClock } from '../lib/timer'
-import { Button, Card, EmptyState, PageTitle, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadFailed, PageTitle, Spinner } from '../components/ui'
 import SessionDetailSheet, { activityLine } from '../components/SessionDetailSheet'
 import ExerciseTrend from '../components/ExerciseTrend'
 
@@ -48,8 +48,9 @@ export default function HistoryPage() {
 function SessionsView() {
   const qc = useQueryClient()
   const unit = useSettings().weight_unit
-  const { data: workouts = [], isLoading } = useQuery({
+  const { data: workouts, isLoading, refetch } = useQuery({
     queryKey: ['workouts'],
+    networkMode: 'offlineFirst',
     queryFn: api.listWorkouts,
   })
   const [detailId, setDetailId] = useState<number | null>(null)
@@ -95,6 +96,7 @@ function SessionsView() {
   }
 
   if (isLoading) return <Spinner />
+  if (!workouts) return <LoadFailed onRetry={refetch} />
   if (workouts.length === 0)
     return <EmptyState title="No workouts yet" hint="Your finished workouts show up here." />
 
@@ -193,8 +195,9 @@ const WINDOWS: { key: RecordWindow; label: string }[] = [
 function RecordsView() {
   const [win, setWin] = useState<RecordWindow>('all')
   const unit = useSettings().weight_unit
-  const { data: records = [], isLoading } = useQuery({
+  const { data: records, isLoading, refetch } = useQuery({
     queryKey: ['records', win],
+    networkMode: 'offlineFirst',
     queryFn: () => api.records(win),
   })
 
@@ -218,6 +221,8 @@ function RecordsView() {
 
       {isLoading ? (
         <Spinner />
+      ) : !records ? (
+        <LoadFailed onRetry={refetch} />
       ) : records.length === 0 ? (
         <EmptyState
           title="No records yet"
