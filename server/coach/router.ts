@@ -15,9 +15,9 @@ function failed(status: number | string): never {
 }
 
 /** Node's fetch speaks OpenAI Chat Completions to the router; the router chooses the model. */
-export function router({ url, group, keyFile }: NonNullable<Config['router']>): AskModel {
+export function router({ url, group, keyFile }: NonNullable<Config['router']>, tracesPath?: string): AskModel {
   const address = `${url.replace(/\/+$/, '')}/chat/completions`;
-  return async (messages, schema, kind) => {
+  const askModel: AskModel = async (messages, schema, kind, trace) => {
     // One deadline for reading the credential, both attempts and the response body.
     const signal = AbortSignal.timeout(180_000);
     const key = await readFile(keyFile, { encoding: 'utf8', signal }).catch(() => failed('credential'));
@@ -32,12 +32,15 @@ export function router({ url, group, keyFile }: NonNullable<Config['router']>): 
       response_format: { type: 'json_schema', json_schema: { name: 'coach', schema } },
     });
     for (let attempt = 0; ; attempt++) {
-      let response: Response;
+      const endChat = trace?.chat(group, messages, token);
+      let response: Response | undefined;
+      let text: string | undefined;
       let data: unknown;
       try {
         response = await fetch(address, {
           method: 'POST',
           headers: {
+            ...(trace && { traceparent: trace.traceparent }),
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
             'krepis-call-site': `vires coach ${kind}`,
@@ -46,16 +49,25 @@ export function router({ url, group, keyFile }: NonNullable<Config['router']>): 
           signal,
           redirect: 'manual',
         });
-        if (response.ok) data = await response.json();
+        if (response.ok || endChat) {
+          try {
+            text = await response.text();
+            data = JSON.parse(text);
+          } catch (error) {
+            // A broken or non-JSON error body must not change the retry decision.
+            if (response.ok) throw error;
+          }
+        } else await response.body?.cancel().catch(() => {});
       } catch (error) {
         if (signal.aborted) failed('timeout');
         if (error instanceof SyntaxError) failed('invalid response');
         if (!attempt) continue;
         failed('connection');
+      } finally {
+        endChat?.(response?.status, text, data);
       }
       const { status } = response;
       if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
         if (!attempt && (status === 429 || (status >= 500 && status < 600))) continue;
         failed(status);
       }
@@ -76,4 +88,5 @@ export function router({ url, group, keyFile }: NonNullable<Config['router']>): 
       failed(status);
     }
   };
+  return Object.assign(askModel, { tracesPath });
 }
