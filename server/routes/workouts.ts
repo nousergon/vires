@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono, type HonoRequest } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -321,7 +322,7 @@ export function workouts(outside: Outside, { autoregulation }: Config) {
         timed ? item.target_duration_seconds : null,
         0,
         null,
-        null,
+        randomUUID(),
         time,
         user,
         tenant,
@@ -498,7 +499,9 @@ export function workouts(outside: Outside, { autoregulation }: Config) {
       const saved = transaction(db, () => {
         const { key } = checkedSlot(c.var, c.req);
         const current = sets(c.var, key[3]).find((set) => set.id === id);
-        if (!current) throw new HTTPException(404, { message: 'Set not found' });
+        // SQLite gives a deleted set's id to a new one, so a late change can name the set that it is for.
+        if (!current || (body.client_uuid !== undefined && body.client_uuid !== current.client_uuid))
+          throw new HTTPException(404, { message: 'Set not found' });
         const set = shapes.SetEntry.parse({ ...current, ...body });
         const updated = editSet(
           set.reps,
@@ -506,7 +509,8 @@ export function workouts(outside: Outside, { autoregulation }: Config) {
           set.rpe,
           set.duration_seconds,
           Number(set.is_warmup),
-          Number(body.done != null),
+          // A change that comes again keeps the time at which the set was first done.
+          Number(body.done != null && body.done !== (current.completed_at !== null)),
           body.done ? timestamp(now()) : null,
           ...key,
           id,
