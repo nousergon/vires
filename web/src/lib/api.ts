@@ -22,14 +22,16 @@ import type {
   Template, TemplateCreate, TemplateSummary, TemplateUpdate,
 } from '../../../shared/routine'
 import type { Settings } from '../../../shared/settings'
+import { WorkoutSummary } from '../../../shared/workout'
 import type {
   ActivityTemplate,
   SessionExercise, SessionExerciseIn, SessionExerciseReorder, SessionExerciseReplace, SessionExerciseUpdate,
-  SetEntry, SetIn, SetUpdate, WorkoutFinish, WorkoutSession, WorkoutStart, WorkoutSummary,
+  SetEntry, SetIn, SetUpdate, WorkoutFinish, WorkoutSession, WorkoutStart,
 } from '../../../shared/workout'
 import { getIdentityToken } from './identityToken'
 
 const BASE = '/app/api'
+export const WORKOUT_PAGE_SIZE = 30
 
 // The path for which being signed out is an expected, handled state — never
 // auto-redirect for it (avoids a loop: useAuth asks it "am I logged in" for a
@@ -104,6 +106,7 @@ export type {
   CreateResult, Exercise, ExerciseBrief, ExercisePerformance, ExerciseSuggestion, PerformedSet,
 } from '../../../shared/exercise'
 const exerciseList = Exercise.array()
+const workoutPage = WorkoutSummary.array().max(WORKOUT_PAGE_SIZE)
 
 export type { ExerciseRecords, RecordMetric, RecordWindow } from '../../../shared/record'
 export type {
@@ -167,7 +170,12 @@ export const api = {
   listActivityTemplates: () => req<ActivityTemplate[]>('/workouts/activity-templates'),
   logActivity: (body: ActivityLogInput) =>
     req<WorkoutSession>('/workouts/activity', { method: 'POST', body: JSON.stringify(body) }),
-  listWorkouts: () => req<WorkoutSummary[]>('/workouts'),
+  listWorkouts: async (offset = 0) => {
+    const page = await req<unknown>(`/workouts?limit=${WORKOUT_PAGE_SIZE}&offset=${offset}`)
+    const result = workoutPage.safeParse(page)
+    if (!result.success) throw new Error('Invalid workout list')
+    return result.data
+  },
   // Every tag the user has ever applied to a session, most-used first —
   // powers the tag quick-complete chips in TagsEditor.
   listWorkoutTags: () => req<string[]>('/workouts/tags'),
