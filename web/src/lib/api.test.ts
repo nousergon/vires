@@ -25,7 +25,11 @@ describe('req helper', () => {
     expect(f).toHaveBeenCalledWith(
       '/app/api/templates',
       expect.objectContaining({
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
       }),
     )
   })
@@ -160,10 +164,13 @@ describe('every endpoint resolves through req', () => {
       api.updatePlanned(1, { status: 'skipped' }),
       api.deletePlanned(1),
       api.startPlanned(1),
+      api.rescheduleMissed(),
       api.listPrograms(),
       api.deleteProgram(1),
       api.coachModifyProgram(1, 'shift it'),
     ])
-    expect(f).toHaveBeenCalledTimes(30)
+    expect(f).toHaveBeenCalledTimes(31)
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    for (const [, init] of f.mock.calls) expect(init?.headers).toHaveProperty('X-Time-Zone', zone)
   })
 })

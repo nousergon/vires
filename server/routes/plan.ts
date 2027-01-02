@@ -215,7 +215,7 @@ export function plan({ db, now }: Outside) {
     .post('/plan/reschedule-missed', (c) => {
       const { user, tenant } = c.var;
       const moved = transaction(db, () => {
-        const today = now().toISOString().slice(0, 10);
+        const today = c.var.dayOf(now());
         const overdue = Calendar.shape.missed.parse(missed.all(user, tenant, today));
         if (!overdue.length) return [];
         const moves = planMoves(today, {

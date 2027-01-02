@@ -5,10 +5,12 @@ import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from 'jose';
 import { z } from 'zod';
 import type { Outside } from './app.ts';
 import type { Config, SignInService } from './config.ts';
+import { dayOf } from './day.ts';
 import { row, timestamp, transaction } from './db.ts';
 import { log } from './log.ts';
 
-export type Signed = { Variables: { user: string; tenant: string } };
+export type Owner = { user: string; tenant: string };
+export type Signed = { Variables: Owner & { dayOf: ReturnType<typeof dayOf> } };
 
 /** The public keys of the sign-in service, fetched when needed. */
 function publicKeys({ url, keySeconds }: SignInService): JWTVerifyGetKey {
@@ -30,6 +32,7 @@ export function signedIn(signIn: Config['signIn'], outside: Outside, keys?: JWTV
     if (!user) throw new HTTPException(404, { message: 'User not found' });
     c.set('user', user.id);
     c.set('tenant', user.tenant_id);
+    c.set('dayOf', dayOf(c.req.header('X-Time-Zone')));
     await next();
   });
 }

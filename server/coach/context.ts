@@ -7,7 +7,7 @@ import { PlanContext } from '../../shared/plan.ts';
 import { Settings } from '../../shared/settings.ts';
 import { ActivityDetail } from '../../shared/workout.ts';
 import type { Outside } from '../app.ts';
-import type { Signed } from '../auth.ts';
+import type { Owner } from '../auth.ts';
 import { column, row } from '../db.ts';
 
 const Routine = PlanContext.shape.routines.element;
@@ -187,7 +187,7 @@ export function coachContext({ db, now }: Outside) {
   );
 
   function candidates(
-    owner: Signed['Variables'],
+    owner: Owner,
     profile: Objective['demands_profile'],
     check: ReturnType<typeof ailmentGate>['check'],
   ) {
@@ -213,7 +213,7 @@ export function coachContext({ db, now }: Outside) {
     return [...found.values()];
   }
 
-  return (owner: Signed['Variables'], date?: string) => {
+  return (owner: Owner, date?: string) => {
     const { user, tenant } = owner;
     const today = now().toISOString().slice(0, 10);
     const preferences = settings(user, tenant);
