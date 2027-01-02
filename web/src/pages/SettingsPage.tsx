@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { Button, Card, PageTitle } from '../components/ui'
@@ -123,17 +121,28 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
-  const nav = useNavigate()
   const logout = useMutation({
     mutationFn: async () => {
-      // Sign-out lives entirely on the shared nousergon-auth service since
-      // the phase-2 cutover retired the legacy vires_session
-      // cookie/endpoint; still clear the locally cached identity token so a
-      // stale one can't be reused before the next probe re-fetches it.
-      await authClient.signOut().catch(() => {})
-      clearIdentityToken()
+      // It throws or gives an error back. The session is still open then, so everything stays.
+      const { error } = await authClient.signOut()
+      if (error) throw new Error('The sign-in service did not sign out')
+      // Sets that were not sent are in IndexedDB. They stay, for when the same person signs in again.
+      try {
+        localStorage.clear()
+      } catch {
+        // A browser without storage signs out all the same.
+      }
+      try {
+        // The server's answers, which the service worker keeps under this name (vite.config.ts).
+        await caches.delete('vires-api')
+      } catch {
+        // So does one without caches.
+      }
+      // Loads the page anew: the token, React Query's data and requests under way go too.
+      window.location.replace('/app/login')
     },
-    onSuccess: () => nav('/login', { replace: true }),
+    // Else it waits without a word while there is no connection.
+    networkMode: 'always',
   })
 
   if (!me) return null
@@ -153,6 +162,11 @@ function Account() {
       >
         Log out
       </Button>
+      {logout.isError && (
+        <p role="alert" className="text-sm text-red-400">
+          You are still signed in. Check the connection and try again.
+        </p>
+      )}
     </Card>
   )
 }
