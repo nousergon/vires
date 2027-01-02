@@ -1,9 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
-import * as identityToken from '../lib/identityToken'
 import { renderWithProviders, SETTINGS } from '../test/utils'
 import SettingsPage from './SettingsPage'
+import { ACTIVE_KEY } from './WorkoutPage'
 import { api } from '../lib/api'
 import { authClient } from '../lib/authClient'
 
@@ -15,6 +14,7 @@ vi.mock('../lib/authClient', () => ({
 const signOut = vi.mocked(authClient.signOut)
 
 beforeEach(() => vi.restoreAllMocks())
+afterEach(() => vi.unstubAllGlobals())
 
 // Distinct rest value so the test can wait for settings to load (the page
 // re-syncs its draft from the loaded settings, which would clobber an edit made
@@ -115,24 +115,24 @@ describe('SettingsPage', () => {
 
   function renderAccount() {
     mockApis()
-    const clear = vi.spyOn(identityToken, 'clearIdentityToken')
-    renderWithProviders(
-      <Routes>
-        <Route path="/" element={<SettingsPage />} />
-        <Route path="/login" element={<p>Sign in</p>} />
-      </Routes>,
-    )
-    return clear
+    localStorage.setItem(ACTIVE_KEY, '10')
+    const deleteCache = vi.fn<CacheStorage['delete']>()
+    const replace = vi.fn()
+    vi.stubGlobal('caches', { delete: deleteCache })
+    vi.stubGlobal('location', { replace })
+    renderWithProviders(<SettingsPage />)
+    return { deleteCache, replace }
   }
 
-  it.each(['throws', 'returns an error'])('keeps the session visible when signOut %s', async (failure) => {
+  it.each(['throws', 'returns an error', 'returns no data'])('keeps the session visible when signOut %s', async (failure) => {
     let finish!: () => void
     signOut.mockImplementation(async () => {
       await new Promise<void>((resolve) => { finish = resolve })
       if (failure === 'throws') throw new Error('offline')
+      if (failure === 'returns no data') return { data: null, error: null } as never
       return { data: null, error: { status: 500, statusText: 'Server error' } }
     })
-    const clear = renderAccount()
+    const { deleteCache, replace } = renderAccount()
     const logout = await screen.findByText('Log out')
     fireEvent.click(logout)
     await waitFor(() => expect(logout).toBeDisabled())
@@ -140,17 +140,31 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'You are still signed in. Check the connection and try again.',
     )
-    expect(clear).not.toHaveBeenCalled()
+    expect(localStorage.getItem(ACTIVE_KEY)).toBe('10')
+    expect(deleteCache).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
     expect(screen.getByText('Log out')).toBeEnabled()
   })
 
-  it('shows the logged-in account and logs out', async () => {
-    signOut.mockResolvedValue(undefined as never)
-    const clear = renderAccount()
+  it.each(['neither', 'localStorage', 'caches'])('cleans up and reloads login when %s fails', async (failure) => {
+    signOut.mockResolvedValue({ data: { success: true }, error: null })
+    const { deleteCache, replace } = renderAccount()
     expect(await screen.findByText('brian@example.com')).toBeInTheDocument()
     expect(screen.getByText(/admin/)).toBeInTheDocument()
+    if (failure === 'localStorage') {
+      vi.spyOn(localStorage, 'clear').mockImplementationOnce(() => { throw new DOMException('Blocked', 'SecurityError') })
+    }
+    let finish!: () => void
+    deleteCache.mockImplementation(async () => {
+      await new Promise<void>((resolve) => { finish = resolve })
+      if (failure === 'caches') throw new DOMException('Blocked', 'SecurityError')
+      return true
+    })
     fireEvent.click(screen.getByText('Log out'))
-    expect(await screen.findByText('Sign in')).toBeInTheDocument()
-    expect(clear).toHaveBeenCalledOnce()
+    await waitFor(() => expect(deleteCache).toHaveBeenCalledWith('vires-api'))
+    expect(localStorage.length).toBe(failure === 'localStorage' ? 1 : 0)
+    expect(replace).not.toHaveBeenCalled()
+    finish()
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/app/login'))
   })
 })

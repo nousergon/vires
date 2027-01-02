@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { reportWriteFailure } from '../lib/writeFailure'
@@ -126,15 +124,26 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
-  const nav = useNavigate()
   const logout = useMutation({
     networkMode: 'always',
     mutationFn: async () => {
       const result = await authClient.signOut()
-      if (result?.error) throw result.error
-      clearIdentityToken()
+      if (result?.error || result?.data?.success !== true) throw new Error('Sign-out failed')
     },
-    onSuccess: () => nav('/login', { replace: true }),
+    onSuccess: async () => {
+      try {
+        localStorage.clear()
+      } catch {
+        // Storage may be blocked.
+      }
+      try {
+        await caches.delete('vires-api')
+      } catch {
+        // Cache storage may be unavailable.
+      }
+      // Drop the in-memory identity token and query data with the page.
+      window.location.replace('/app/login')
+    },
   })
 
   if (!me) return null
