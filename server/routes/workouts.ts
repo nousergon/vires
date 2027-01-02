@@ -509,7 +509,8 @@ export function workouts(outside: Outside, { autoregulation }: Config) {
           set.rpe,
           set.duration_seconds,
           Number(set.is_warmup),
-          Number(body.done != null),
+          // A change that comes again keeps the time at which the set was first done.
+          Number(body.done != null && body.done !== (current.completed_at !== null)),
           body.done ? timestamp(now()) : null,
           ...key,
           id,

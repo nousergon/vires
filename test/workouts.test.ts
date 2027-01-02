@@ -57,8 +57,8 @@ test('the plan adapts although the setting turns that off', async () => {
 });
 
 /** A workout started from a routine, and its newest set, whose number the next new set gets once it is deleted. */
-async function startedRoutine() {
-  const ask = sampleApp();
+async function startedRoutine(outside = {}) {
+  const ask = sampleApp(outside);
   const started = await ask('/app/api/workouts', { method: 'POST', body: '{"template_id":1}' });
   const { id, exercises } = WorkoutSession.parse(await started.json());
   const item = exercises.at(-1);
@@ -106,4 +106,24 @@ test('a change that names its set, or none, is refused or changes the identity',
   assert.equal((await change({ reps: 7, client_uuid: null })).status, 404);
   assert.equal((await change({ reps: 7, client_uuid: 7 })).status, 422);
   assert.deepEqual(await saved(), { ...set, reps: 6 });
+});
+
+test('a change that comes again moves the time at which the set was done', async () => {
+  let time = Date.parse('2028-05-10T09:00:00Z');
+  const { set, change, saved } = await startedRoutine({ now: () => new Date(time) });
+  const { client_uuid } = set;
+  const changes = [
+    { body: { done: true, client_uuid }, completed_at: '2028-05-10T09:01:00Z' },
+    { body: { done: true, client_uuid }, completed_at: '2028-05-10T09:01:00Z' },
+    { body: { done: true }, completed_at: '2028-05-10T09:01:00Z' },
+    { body: { done: false, client_uuid }, completed_at: null },
+    { body: { done: true, client_uuid }, completed_at: '2028-05-10T09:05:00Z' },
+  ];
+  for (const { body, completed_at } of changes) {
+    time += 60_000;
+    const answer = await change(body);
+    assert.equal(answer.status, 200);
+    assert.deepEqual(SetEntry.parse(await answer.json()), { ...set, completed_at });
+    assert.deepEqual(await saved(), { ...set, completed_at });
+  }
 });
