@@ -56,8 +56,8 @@ function explicitSpec(plan: Plan) {
 }
 
 export function coach(outside: Outside, { coachPromptPath }: Config) {
-  const read = coachContext(outside);
   const { db, now } = outside;
+  const read = coachContext(db);
   const detail = programDetail(db);
   const owned = 'user_id = ? AND tenant_id = ? AND id = ?';
   const program = row(db, z.object({ spec: column.json.nullable() }), `SELECT spec FROM programs WHERE ${owned}`);
@@ -83,12 +83,17 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
     return { ...found, completed_preserved: kept.length, upcoming, open };
   }
 
-  async function preview(owner: Owner, request: GenerateRequest | WorkoutRequest, date: Date, modifying = false) {
+  async function preview(
+    owner: Owner,
+    request: GenerateRequest | WorkoutRequest,
+    today = owner.dayOf(now()),
+    modifying = false,
+  ) {
     if (!outside.askModel) throw unavailable();
-    const context = read(owner, 'date' in request ? request.date : undefined);
+    const context = read(owner, today, 'date' in request ? request.date : undefined);
     if (!modifying && !context.routines.length && !context.exercises.length)
       throw new HTTPException(400, { message: 'Create a routine or set an objective before asking the coach.' });
-    const { spec: answer, exercises } = await ask(outside.askModel, coachPromptPath, context, date, request).catch(
+    const { spec: answer, exercises } = await ask(outside.askModel, coachPromptPath, context, today, request).catch(
       (error) => {
         if (modifying && error instanceof HTTPException && error.status === 502)
           throw new HTTPException(502, { message: 'Coach could not modify the plan' });
@@ -210,10 +215,12 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
   function save(owner: Owner, body: SaveProgramRequest, id?: number) {
     return transaction(db, () => {
       const { user, tenant } = owner;
-      const at = timestamp(now());
-      const prior = id === undefined ? undefined : existing(owner, id, at.slice(0, 10));
+      const date = now();
+      const today = owner.dayOf(date);
+      const at = timestamp(date);
+      const prior = id === undefined ? undefined : existing(owner, id, today);
       const spec = routines(owner, body.spec, at);
-      const context = read(owner);
+      const context = read(owner, today);
       const { start_date, end_date, workouts } = materialize(spec, context);
       if (!prior && !workouts.length)
         throw new HTTPException(400, { message: 'Spec produced no workouts (unknown templates?).' });
@@ -286,16 +293,16 @@ export function coach(outside: Outside, { coachPromptPath }: Config) {
   }
 
   return new Hono<Signed>()
-    .post('/coach/workout', async (c) => c.json(await preview(c.var, WorkoutRequest.parse(await json(c.req)), now())))
-    .post('/coach/generate', async (c) => c.json(await preview(c.var, GenerateRequest.parse(await json(c.req)), now())))
+    .post('/coach/workout', async (c) => c.json(await preview(c.var, WorkoutRequest.parse(await json(c.req)))))
+    .post('/coach/generate', async (c) => c.json(await preview(c.var, GenerateRequest.parse(await json(c.req)))))
     .post('/coach/programs', async (c) => c.json(save(c.var, SaveProgramRequest.parse(await json(c.req))), 201))
     .post('/coach/programs/:id/modify', async (c) => {
       const program_id = Integer.parse(c.req.param('id'));
       const { message } = ModifyRequest.parse(await json(c.req));
-      const date = now();
-      const { spec, completed_preserved, upcoming } = existing(c.var, program_id, date.toISOString().slice(0, 10));
+      const today = c.var.dayOf(now());
+      const { spec, completed_preserved, upcoming } = existing(c.var, program_id, today);
       if (!spec) throw new HTTPException(400, { message: 'This program has no editable coach spec.' });
-      const proposed = await preview(c.var, { message, prior_spec: Plan.parse(spec) }, date, true);
+      const proposed = await preview(c.var, { message, prior_spec: Plan.parse(spec) }, today, true);
       if (!('planned_workouts' in proposed)) throw new Error('Expected program preview');
       const future_count = proposed.planned_workouts.filter(upcoming).length;
       return c.json(ProgramModifyPreview.parse({ program_id, preview: proposed, completed_preserved, future_count }));

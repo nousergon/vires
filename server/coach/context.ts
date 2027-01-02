@@ -6,9 +6,8 @@ import { AilmentCheckIn, Constraint, EpisodeFields } from '../../shared/limits.t
 import { PlanContext } from '../../shared/plan.ts';
 import { Settings } from '../../shared/settings.ts';
 import { ActivityDetail } from '../../shared/workout.ts';
-import type { Outside } from '../app.ts';
 import type { Owner } from '../auth.ts';
-import { column, row } from '../db.ts';
+import { column, type Database, row } from '../db.ts';
 
 const Routine = PlanContext.shape.routines.element;
 const muscles = {
@@ -118,7 +117,7 @@ export function ailmentGate(ailments: { label: string; latest_severity: number |
 }
 
 /** Prepare once. The result of each read also serves as the plan materializer's PlanContext. */
-export function coachContext({ db, now }: Outside) {
+export function coachContext(db: Database) {
   const settings = row(
     db,
     Settings.pick({ weight_unit: true }).extend({
@@ -213,9 +212,8 @@ export function coachContext({ db, now }: Outside) {
     return [...found.values()];
   }
 
-  return (owner: Owner, date?: string) => {
+  return (owner: Owner, today: string, date?: string) => {
     const { user, tenant } = owner;
-    const today = now().toISOString().slice(0, 10);
     const preferences = settings(user, tenant);
     if (!preferences) throw new Error('Missing coach settings');
     const objectives = Goal.array().parse(goals.all(user, tenant));
