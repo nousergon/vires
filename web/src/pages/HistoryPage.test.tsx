@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import {
+  givePhone,
   makeActivityDetail,
   makeSession,
   makeSessionExercise,
@@ -8,6 +9,7 @@ import {
   renderWithProviders,
   SETTINGS,
 } from '../test/utils'
+import WaitingSets from '../components/WaitingSets'
 import HistoryPage from './HistoryPage'
 import { api } from '../lib/api'
 
@@ -247,7 +249,8 @@ describe('HistoryPage', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(session)
     const update = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ id: 500, weight: 140, reps: 8 }))
 
-    renderWithProviders(<HistoryPage />)
+    givePhone()
+    renderWithProviders(<><WaitingSets /><HistoryPage /></>)
     fireEvent.click(await screen.findByText('Test D'))
     fireEvent.click(await screen.findByText('Edit sets'))
 
@@ -255,7 +258,7 @@ describe('HistoryPage', () => {
     fireEvent.change(weightInput, { target: { value: '140' } })
     fireEvent.blur(weightInput)
 
-    await waitFor(() => expect(update).toHaveBeenCalledWith(9, 100, 500, { weight: 140 }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith(9, 100, 500, { weight: 140, client_uuid: null }))
   })
 
   it('shows an empty state with no records', async () => {
