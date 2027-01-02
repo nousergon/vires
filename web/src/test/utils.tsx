@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
+import type { Pending, QueueBackend } from '../lib/setQueue'
 import type {
   ActiveObjective,
   ActivityDetail,
@@ -66,6 +67,21 @@ export function stubFetch(
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
     url.endsWith('/api/auth/token') ? signIn() : calls(url, init))
   return calls
+}
+
+/** A phone's storage for what waits. jsdom has no IndexedDB. */
+export function memBackend(): QueueBackend {
+  const map = new Map<string, Pending>()
+  return {
+    getAll: async () => [...map.values()],
+    put: async (entry) => void map.set(entry.clientUuid, entry),
+    delete: async (key) => void map.delete(key),
+    update: async (key, next) => {
+      const entry = next(map.get(key))
+      if (entry) map.set(key, entry)
+      else map.delete(key)
+    },
+  }
 }
 
 /** Render a component with react-query + router providers (retries off for tests). */

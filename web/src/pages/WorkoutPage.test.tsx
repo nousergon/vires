@@ -9,10 +9,13 @@ import {
   makeSessionExercise,
   makeSet,
   makeTemplateSummary,
+  memBackend,
 } from '../test/utils'
 import WorkoutPage, { ACTIVE_KEY } from './WorkoutPage'
 import { reorderedIds } from '../components/workout/ActiveWorkout'
+import WaitingSets from '../components/WaitingSets'
 import { api } from '../lib/api'
+import { idbBackend } from '../lib/setQueue'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -163,6 +166,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
           done: false,
           client_uuid: expect.any(String),
         }),
+        expect.any(AbortSignal),
       ),
     )
   })
@@ -178,6 +182,45 @@ describe('WorkoutPage — ActiveWorkout', () => {
     // rest timer bar appears
     expect(await screen.findByText('Rest')).toBeInTheDocument()
     expect(screen.getByText('Skip')).toBeInTheDocument()
+  })
+
+  it('a set or a value that is changed without a connection is lost, or the workout finishes without it', async () => {
+    const phone = memBackend()
+    for (const name of ['getAll', 'put', 'delete', 'update'] as const) vi.spyOn(idbBackend, name).mockImplementation(phone[name] as never)
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const sets = [makeSet(), makeSet({ id: 1001, set_number: 2 })]
+    const load = vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [makeSessionExercise({ sets })] }))
+    const upd = vi.spyOn(api, 'updateSet').mockRejectedValue(new Error('Failed to fetch'))
+    const finish = vi.spyOn(api, 'finishWorkout').mockResolvedValue(makeSession())
+    const alert = vi.spyOn(window, 'alert').mockReturnValue()
+    const first = renderWithProviders(<><WaitingSets /><WorkoutPage /></>)
+    const [weight] = await screen.findAllByDisplayValue('135')
+    fireEvent.change(weight, { target: { value: '145' } })
+    fireEvent.blur(weight)
+    await waitFor(() => expect(screen.getAllByDisplayValue('145')).toHaveLength(2))
+    fireEvent.click(screen.getAllByTitle('Mark done')[0])
+    expect(await screen.findByText('Rest')).toBeInTheDocument()
+    expect(await screen.findByText(/changes not sent yet: 2/)).toBeInTheDocument()
+    expect(upd).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+    first.unmount()
+
+    // Opened again: the server, or the service worker's copy, still has the old workout.
+    renderWithProviders(<WorkoutPage />)
+    await waitFor(() => expect(screen.getAllByDisplayValue('145')).toHaveLength(2))
+    expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
+    // An answer that fails later must not take the workout away.
+    load.mockRejectedValue(new Error('Failed to fetch'))
+    fireEvent.click(screen.getByText('Finish'))
+    fireEvent.click(await screen.findByText('Skip', { selector: '.pt-1 button' }))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Failed to fetch')))
+    expect(finish).not.toHaveBeenCalled()
+    expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
+    upd.mockResolvedValue(makeSet())
+    fireEvent.click(screen.getByText('Skip', { selector: '.pt-1 button' }))
+    await waitFor(() => expect(finish).toHaveBeenCalled())
+    expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, done: true, reps: 8 }, expect.any(AbortSignal))
+    expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }, expect.any(AbortSignal))
   })
 
   it('skips the rest timer when the per-exercise toggle is off', async () => {
@@ -232,7 +275,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const weight = await screen.findByDisplayValue('135')
     fireEvent.change(weight, { target: { value: '145' } })
     fireEvent.blur(weight)
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }, expect.any(AbortSignal)))
   })
 
   it('cascades a weight edit into the subsequent sets', async () => {
@@ -252,9 +295,9 @@ describe('WorkoutPage — ActiveWorkout', () => {
     fireEvent.change(weights[0], { target: { value: '145' } }) // edit set 1
     fireEvent.blur(weights[0])
     // set 1 saved, and sets 2 + 3 auto-populate to 145
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }))
-    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145 })
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }, expect.any(AbortSignal)))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }, expect.any(AbortSignal)))
+    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145 }, expect.any(AbortSignal))
   })
 
   it('uses the freshly edited rest value when a set is completed immediately', async () => {
@@ -287,7 +330,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const del = vi.spyOn(api, 'deleteSet').mockResolvedValue(undefined as unknown as void)
     renderWithProviders(<WorkoutPage />)
     fireEvent.click(await screen.findByTitle('Toggle warm-up'))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true }, expect.any(AbortSignal)))
     fireEvent.click(screen.getByText('✕'))
     await waitFor(() => expect(del).toHaveBeenCalledWith(10, 100, 1000))
   })

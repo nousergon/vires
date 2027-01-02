@@ -5,7 +5,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { api, type SessionExercise, type WorkoutSession } from '../../lib/api'
 import { useCountdown, fmtClock, firePing } from '../../lib/timer'
 import { WAITING_SETS } from '../WaitingSets'
-import { logSetOfflineFirst } from '../../lib/setSync'
+import { changeSetOfflineFirst, logSetOfflineFirst } from '../../lib/setSync'
 import { withWriteFailure } from '../../lib/writeFailure'
 import { useSettings } from '../../lib/useSettings'
 import { Card } from '../ui'
@@ -163,7 +163,7 @@ export default function ExerciseBlock({
     const later = se.sets.filter((s) => s.set_number > afterSetNumber)
     if (later.length === 0) return
     const ok = await withWriteFailure('auto-fill the later sets', () =>
-      Promise.all(later.map((s) => api.updateSet(session.id, se.id, s.id, patch))),
+      Promise.all(later.map((s) => changeSetOfflineFirst(session.id, se.id, s.id, patch))),
     )
     if (!ok) return
     onChanged()

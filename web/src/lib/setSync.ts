@@ -1,11 +1,16 @@
-// Logging a set, also without a connection.
+// Logging a set and changing it, also without a connection.
 //
 // logSetOfflineFirst() gives the set an id, stores it in IndexedDB and sends it. A set leaves the phone when the server
 // has it; drainQueue() sends the others again. The server knows the id, so a set that arrives twice is saved once.
+// changeSetOfflineFirst() stores new values of a set that the server has. drainQueue() sends them, after the sets.
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
-import { api, type SetEntry } from './api'
-import { enqueue, listPending, remove, type PendingSet, type QueueBackend } from './setQueue'
+import type { SetUpdate } from '../../../shared/workout'
+import { api, type SetEntry, type WorkoutSession } from './api'
+import {
+  enqueue, enqueueChange, isChange, listPending, remove, removeChange,
+  type Pending, type PendingChange, type PendingSet, type QueueBackend,
+} from './setQueue'
 
 export interface LogSetBody {
   reps?: number | null
@@ -43,6 +48,19 @@ function online(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
+// A bad connection can leave a request without an end. The service worker waits for the server as long.
+const SEND_LIMIT_MS = 5_000
+
+async function withinLimit<T>(send: (limit: AbortSignal) => Promise<T>): Promise<T> {
+  // The request ends too, or it could still arrive after a newer one.
+  const limit = AbortSignal.timeout(SEND_LIMIT_MS)
+  const over = new Promise<never>((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
+  return Promise.race([send(limit), over])
+}
+
+const sendChange = ({ sessionId, seId, setId, fields }: PendingChange) =>
+  withinLimit((limit) => api.updateSet(sessionId, seId, setId, fields, limit))
+
 /** Stores a set and sends it. `queued` if it still waits on the phone. Throws when it is neither there nor on the server. */
 export async function logSetOfflineFirst(
   sessionId: number,
@@ -65,7 +83,7 @@ export async function logSetOfflineFirst(
   )
   if (online()) {
     try {
-      const set = await api.logSet(sessionId, seId, entry.body)
+      const set = await withinLimit((limit) => api.logSet(sessionId, seId, entry.body, limit))
       if (stored) await remove(clientUuid, backend)
       return { queued: false, set }
     } catch {
@@ -76,20 +94,124 @@ export async function logSetOfflineFirst(
   return { queued: true }
 }
 
-/** Sends every waiting set once, the oldest first. Whatever the server answers, a set that it doesn't have stays. */
-export async function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
-  const sets = await listPending(backend)
-  // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
-  if (!online()) return { sent: 0, waiting: sets.length }
-  let sent = 0
-  for (const { clientUuid, sessionId, seId, body } of sets) {
-    try {
-      await api.logSet(sessionId, seId, body)
-      await remove(clientUuid, backend)
-      sent++
-    } catch {
-      // WaitingSets.tsx shows it.
-    }
+
+// One at a time, or an older value of a set could reach the server after a newer one.
+let sending: Promise<unknown> = Promise.resolve()
+function inTurn<T>(send: () => Promise<T>): Promise<T> {
+  const mine = sending.then(send)
+  sending = mine.catch(() => undefined)
+  return mine
+}
+
+/** The changes that wait. Where the phone has no storage, nothing can wait. */
+export const waitingChanges = async (backend?: QueueBackend) =>
+  (await listPending(backend).catch((): Pending[] => [])).filter(isChange)
+
+/**
+ * Stores new values of a set on the phone. `queued`: they wait there, and drainQueue() sends them.
+ * Without storage they are sent at once, and it throws when the server doesn't take them.
+ */
+export async function changeSetOfflineFirst(
+  sessionId: number,
+  seId: number,
+  setId: number,
+  fields: SetUpdate,
+  backend?: QueueBackend,
+): Promise<{ queued: boolean }> {
+  // A value that is left out must not take the place of one that waits.
+  const given = Object.entries(fields).filter(([, value]) => value !== undefined)
+  if (given.length === 0) return { queued: false }
+  const change: PendingChange = {
+    clientUuid: `change-${setId}`,
+    sessionId,
+    seId,
+    setId,
+    fields: Object.fromEntries(given),
+    version: newUuid(),
+    enqueuedAt: Date.now(),
   }
-  return { sent, waiting: sets.length - sent }
+  try {
+    await enqueueChange(change, backend)
+    return { queued: true }
+  } catch {
+    // Below.
+  }
+  if (!online()) throw new Error("there is no connection, and this phone can't store it.")
+  await inTurn(async () => {
+    // A full phone can still hold an older change, which would undo this one when it is sent.
+    const waiting = (await waitingChanges(backend)).find((one) => one.setId === setId)
+    await sendChange({ ...change, fields: { ...waiting?.fields, ...change.fields } })
+    if (waiting) await removeChange(waiting, backend)
+  })
+  return { queued: false }
+}
+
+/** Sends the waiting changes of one workout. Throws at the first that the server doesn't take, unless its set is gone. */
+export function sendChangesOf(sessionId: number, backend?: QueueBackend): Promise<void> {
+  return inTurn(async () => {
+    for (const change of await waitingChanges(backend))
+      if (change.sessionId === sessionId) {
+        try {
+          await sendChange(change)
+        } catch (error) {
+          // It stays, and WaitingSets.tsx shows it. A set that was deleted can't look undone.
+          if (error instanceof Error && error.message.startsWith('404')) continue
+          throw error
+        }
+        await removeChange(change, backend)
+      }
+  })
+}
+
+/** The workout as it will be once the waiting changes are on the server. */
+export function withChanges(workout: WorkoutSession, waiting: PendingChange[]): WorkoutSession {
+  const bySet = new Map(waiting.map((change) => [change.setId, change]))
+  return {
+    ...workout,
+    exercises: workout.exercises.map((item) => ({
+      ...item,
+      sets: item.sets.map((set) => {
+        const change = bySet.get(set.id)
+        if (!change) return set
+        const { done, ...values } = change.fields
+        const completed_at =
+          done == null ? set.completed_at : done ? (set.completed_at ?? new Date(change.enqueuedAt).toISOString()) : null
+        return { ...set, ...values, completed_at }
+      }),
+    })),
+  }
+}
+
+/** A workout from the server with the waiting changes over it. */
+export async function loadWorkout(id: number, backend?: QueueBackend): Promise<WorkoutSession> {
+  // Before and after: a change can be sent or stored while the server answers.
+  const before = await waitingChanges(backend)
+  const workout = await api.getWorkout(id)
+  return withChanges(withChanges(workout, before), await waitingChanges(backend))
+}
+
+/** Sends everything that waits once: the sets, then the changes, the oldest first. What the server doesn't take stays. */
+export function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
+  return inTurn(async () => {
+    const all = await listPending(backend)
+    // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
+    if (!online()) return { sent: 0, waiting: all.length }
+    let sent = 0
+    for (const entry of all.sort((a, b) => Number(isChange(a)) - Number(isChange(b)))) {
+      try {
+        if (isChange(entry)) {
+          await sendChange(entry)
+          await removeChange(entry, backend)
+        } else {
+          await withinLimit((limit) => api.logSet(entry.sessionId, entry.seId, entry.body, limit))
+          await remove(entry.clientUuid, backend)
+        }
+        sent++
+      } catch (error) {
+        // WaitingSets.tsx shows it.
+        if (error instanceof DOMException && error.name === 'TimeoutError') break
+      }
+    }
+    return { sent, waiting: (await listPending(backend)).length }
+  })
 }

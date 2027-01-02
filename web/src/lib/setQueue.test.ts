@@ -6,21 +6,7 @@ import {
   type PendingSet,
   type QueueBackend,
 } from './setQueue'
-
-// In-memory backend — jsdom has no usable IndexedDB, and the queue logic is
-// backend-agnostic by design, so we exercise it here without a real IDB.
-function memBackend(): QueueBackend {
-  const map = new Map<string, PendingSet>()
-  return {
-    getAll: async () => [...map.values()],
-    put: async (e) => {
-      map.set(e.clientUuid, e)
-    },
-    delete: async (k) => {
-      map.delete(k)
-    },
-  }
-}
+import { memBackend } from '../test/utils'
 
 function entry(uuid: string, enqueuedAt = Date.now()): PendingSet {
   return {

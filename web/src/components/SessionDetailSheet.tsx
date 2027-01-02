@@ -9,6 +9,7 @@ import {
   type WorkoutSession,
 } from '../lib/api'
 import { reportWriteFailure } from '../lib/writeFailure'
+import { loadWorkout } from '../lib/setSync'
 import { useSettings } from '../lib/useSettings'
 import { useTagSuggestions } from '../lib/useTagSuggestions'
 import { fmtClock } from '../lib/timer'
@@ -283,7 +284,8 @@ export default function SessionDetailSheet({
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ['workout', sessionId],
-    queryFn: () => api.getWorkout(sessionId as number),
+    // As the Train tab loads it, because both keep it under this key.
+    queryFn: () => loadWorkout(sessionId as number),
     enabled: sessionId != null,
   })
 
