@@ -206,17 +206,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ exercise_id: exerciseId }),
     }),
-  logSet: (sessionId: number, seId: number, body: SetIn, signal?: AbortSignal) =>
+  logSet: (sessionId: number, seId: number, body: SetIn) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets`, {
       method: 'POST',
       body: JSON.stringify(body),
-      signal,
     }),
-  updateSet: (sessionId: number, seId: number, setId: number, body: SetUpdate, signal?: AbortSignal) =>
+  updateSet: (sessionId: number, seId: number, setId: number, body: SetUpdate) =>
     req<SetEntry>(`/workouts/${sessionId}/exercises/${seId}/sets/${setId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
-      signal,
     }),
   deleteSet: (sessionId: number, seId: number, setId: number) =>
     req<void>(`/workouts/${sessionId}/exercises/${seId}/sets/${setId}`, { method: 'DELETE' }),

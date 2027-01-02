@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { changeSetOfflineFirst, drainQueue, loadWorkout, logSetOfflineFirst, sendChangesOf } from './setSync'
-import { listPending, type PendingSet, type QueueBackend } from './setQueue'
+import { changeSetOfflineFirst, deleteWithWaiting, drainQueue, forgetWaiting, loadWorkout, logSetOfflineFirst, sendChangesOf } from './setSync'
+import { isChange, listPending, type Pending, type PendingSet, type QueueBackend } from './setQueue'
 import { api } from './api'
-import { memBackend, makeSession, makeSet } from '../test/utils'
+import { makeSession, makeSessionExercise, makeSet, memBackend } from '../test/utils'
 
 function setOnline(v: boolean) {
   Object.defineProperty(navigator, 'onLine', { value: v, configurable: true })
@@ -119,6 +119,14 @@ describe('sending the sets that wait', () => {
     expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 1 })
     expect(await count(backend)).toBe(1)
   })
+
+  it('each set waits minutes for a connection that one of them already found dead', async () => {
+    await waitingSet()
+    await waitingSet()
+    const logSet = vi.spyOn(api, 'logSet').mockRejectedValue(new TypeError('Failed to fetch'))
+    expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 2 })
+    expect(logSet).toHaveBeenCalledOnce()
+  })
 })
 
 describe('changing a set without a connection', () => {
@@ -132,7 +140,7 @@ describe('changing a set without a connection', () => {
     setOnline(true)
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
     expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 0 })
-    expect(upd).toHaveBeenCalledExactlyOnceWith(10, 100, 1000, { done: true }, expect.any(AbortSignal))
+    expect(upd).toHaveBeenCalledExactlyOnceWith(10, 100, 1000, { done: true })
   })
 
   it('a value and a check mark of one set overwrite each other', async () => {
@@ -156,19 +164,6 @@ describe('changing a set without a connection', () => {
     expect(await first).toEqual({ sent: 1, waiting: 1 })
     expect(await second).toEqual({ sent: 1, waiting: 0 })
     expect(sent(upd)).toEqual([{ done: true }, { done: false }])
-  })
-
-  it('a request without an end holds up everything after it', async () => {
-    const limit = new AbortController()
-    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(limit.signal)
-    await change({ done: true })
-    const upd = vi.spyOn(api, 'updateSet').mockReturnValueOnce(new Promise(() => {}))
-    const stuck = drainQueue(backend)
-    await vi.waitFor(() => expect(upd).toHaveBeenCalledOnce())
-    limit.abort(new DOMException('slow', 'TimeoutError'))
-    expect(await stuck).toEqual({ sent: 0, waiting: 1 })
-    upd.mockResolvedValue(makeSet())
-    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 0 })
   })
 
   it('a phone that is full says "done" for nothing, or brings an older value back later', async () => {
@@ -210,5 +205,48 @@ describe('changing a set without a connection', () => {
     expect(await count(backend)).toBe(1)
     await sendChangesOf(11, backend)
     expect(upd).toHaveBeenCalledTimes(2)
+  })
+
+  it('a set that is checked off while finishing sends another one is left out of the plan', async () => {
+    await change({ done: false })
+    const upd = vi.spyOn(api, 'updateSet').mockImplementationOnce(async () => {
+      await change({ done: true })
+      return makeSet()
+    }).mockResolvedValue(makeSet())
+    await sendChangesOf(10, backend)
+    expect(sent(upd)).toEqual([{ done: false }, { done: true }])
+    expect(await count(backend)).toBe(0)
+  })
+
+  it('a phone that can not be read finishes, or shows, a workout as if nothing waited', async () => {
+    const broken = { ...backend, getAll: () => Promise.reject(new Error('no read')) }
+    vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
+    await expect(sendChangesOf(10, broken)).rejects.toThrow('no read')
+    await expect(loadWorkout(10, broken)).rejects.toThrow('no read')
+  })
+
+  it('what waits for a deleted set goes to the next one with its number', async () => {
+    await change({ done: true })
+    await changeSetOfflineFirst(10, 100, 1001, { done: true }, backend)
+    const ofSet = (entry: Pending) => isChange(entry) && entry.setId === 1000
+    await expect(deleteWithWaiting(() => Promise.reject(new Error('503')), ofSet, backend)).rejects.toThrow('503')
+    expect(await count(backend)).toBe(2)
+    await deleteWithWaiting(async () => {}, ofSet, backend)
+    expect((await listPending(backend)).map((entry) => entry.clientUuid)).toEqual(['change-1001'])
+    vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [makeSessionExercise({ id: 101, sets: [makeSet({ id: 1001 })] })] }))
+    expect((await loadWorkout(10, backend)).exercises[0].sets[0].completed_at).toBeNull()
+  })
+
+  it('"Remove" takes a change with it that came after the question', async () => {
+    await change({ done: true })
+    const late = { ...backend, getAll: async () => {
+      const all = await backend.getAll()
+      await change({ weight: 145 })
+      return all
+    } }
+    await forgetWaiting(late)
+    expect(await count(backend)).toBe(1)
+    await forgetWaiting(backend)
+    expect(await count(backend)).toBe(0)
   })
 })

@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
-import { listPending, remove } from '../lib/setQueue'
-import { drainQueue } from '../lib/setSync'
+import { drainQueue, forgetWaiting } from '../lib/setSync'
 
 export const WAITING_SETS = ['waiting-sets']
 const others = { predicate: ({ queryKey }: Query) => queryKey[0] !== WAITING_SETS[0] }
@@ -30,7 +29,7 @@ export default function WaitingSets() {
 
   async function forget() {
     if (!window.confirm('Remove the sets and changes that were not sent? They are only on this phone.')) return
-    for (const { clientUuid } of await listPending()) await remove(clientUuid)
+    await forgetWaiting()
     await refetch()
     // The open workout shows the changes until now.
     void client.invalidateQueries(others)

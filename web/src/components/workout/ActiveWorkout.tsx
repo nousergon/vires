@@ -15,7 +15,7 @@ import { useCountdown, fmtClock, fireTimerAlert } from '../../lib/timer'
 import { useWakeLock } from '../../lib/wakeLock'
 import { reportWriteFailure, withWriteFailure } from '../../lib/writeFailure'
 import { useSettings } from '../../lib/useSettings'
-import { loadWorkout, sendChangesOf, waitingChanges, withChanges } from '../../lib/setSync'
+import { deleteWithWaiting, loadWorkout, sendChangesOf, waitingChanges, withChanges } from '../../lib/setSync'
 import { useTagSuggestions } from '../../lib/useTagSuggestions'
 import { Button, Card, EmptyState, Sheet, Spinner } from '../ui'
 import { WAITING_SETS } from '../WaitingSets'
@@ -74,7 +74,8 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
     if (missing) onClear()
   }, [missing, onClear])
   const invalidate = async () => {
-    const waiting = await waitingChanges()
+    // At once, because the server's answer can take long. If the phone can't be read, loading says so.
+    const waiting = await waitingChanges().catch(() => [])
     if (waiting.length) {
       qc.setQueryData<WorkoutSession>(['workout', id], (now) => now && withChanges(now, waiting))
       // This sends them.
@@ -147,7 +148,7 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
     onError: (e) => reportWriteFailure('finish this workout', e),
   })
   const discard = useMutation({
-    mutationFn: () => api.deleteWorkout(id),
+    mutationFn: () => deleteWithWaiting(() => api.deleteWorkout(id), (entry) => entry.sessionId === id),
     onSuccess: () => onClear(),
     onError: (e) => reportWriteFailure('discard this workout', e),
   })

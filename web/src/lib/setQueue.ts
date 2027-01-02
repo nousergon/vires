@@ -45,6 +45,11 @@ export interface PendingChange {
 }
 
 export type Pending = PendingSet | PendingChange
+/** The set's number alone isn't enough: the database gives the number of a deleted row to a new one. */
+type WhichSet = Pick<PendingChange, 'sessionId' | 'seId' | 'setId'>
+export const isSameSet = (a: WhichSet, b: WhichSet) =>
+  a.setId === b.setId && a.seId === b.seId && a.sessionId === b.sessionId
+
 export const isChange = (entry: Pending): entry is PendingChange => 'setId' in entry
 
 // Minimal async key/value surface the queue needs. Keys are clientUuid.
@@ -95,7 +100,9 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
 }
 
 export const idbBackend: QueueBackend = {
-  getAll: () => tx('readonly', (s) => s.getAll() as IDBRequest<Pending[]>),
+  // A browser without IndexedDB never stored anything. A read that fails is an error, because something may wait.
+  getAll: async () =>
+    typeof indexedDB === 'undefined' ? [] : tx('readonly', (s) => s.getAll() as IDBRequest<Pending[]>),
   put: (entry) => tx('readwrite', (s) => s.put(entry)).then(() => undefined),
   delete: (clientUuid) => tx('readwrite', (s) => s.delete(clientUuid)).then(() => undefined),
   update: (clientUuid, next) =>
@@ -134,7 +141,7 @@ export async function enqueueChange(
   backend: QueueBackend = defaultBackend(),
 ): Promise<void> {
   await backend.update(change.clientUuid, (waiting) =>
-    waiting && isChange(waiting) ? { ...change, fields: { ...waiting.fields, ...change.fields } } : change,
+    waiting && isChange(waiting) && isSameSet(waiting, change) ? { ...change, fields: { ...waiting.fields, ...change.fields } } : change,
   )
 }
 

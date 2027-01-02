@@ -5,7 +5,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { api, type SessionExercise, type WorkoutSession } from '../../lib/api'
 import { useCountdown, fmtClock, firePing } from '../../lib/timer'
 import { WAITING_SETS } from '../WaitingSets'
-import { changeSetOfflineFirst, logSetOfflineFirst } from '../../lib/setSync'
+import { changeSetOfflineFirst, deleteWithWaiting, logSetOfflineFirst } from '../../lib/setSync'
 import { withWriteFailure } from '../../lib/writeFailure'
 import { useSettings } from '../../lib/useSettings'
 import { Card } from '../ui'
@@ -195,7 +195,7 @@ export default function ExerciseBlock({
             className="text-xs text-slate-500"
             onClick={async () => {
               const ok = await withWriteFailure('remove that exercise', () =>
-                api.removeWorkoutExercise(session.id, se.id),
+                deleteWithWaiting(() => api.removeWorkoutExercise(session.id, se.id), (entry) => entry.seId === se.id),
               )
               if (ok) onChanged()
             }}
@@ -211,7 +211,10 @@ export default function ExerciseBlock({
         exercise={se.exercise}
         onReplace={async (ex) => {
           const ok = await withWriteFailure(`replace this with ${ex.name}`, () =>
-            api.replaceWorkoutExercise(session.id, se.id, ex.id),
+            deleteWithWaiting(
+              () => api.replaceWorkoutExercise(session.id, se.id, ex.id),
+              (entry) => entry.seId === se.id,
+            ),
           )
           if (ok) onChanged()
         }}

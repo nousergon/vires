@@ -35,6 +35,18 @@ Object.defineProperty(globalThis, 'localStorage', {
   writable: true,
 })
 
+// jsdom has no Web Locks. This gives one name to one holder at a time, as the browser does.
+let last: Promise<unknown> = Promise.resolve()
+Object.defineProperty(navigator, 'locks', {
+  value: {
+    request: (_: string, work: () => Promise<unknown>) => {
+      const mine = last.then(work)
+      last = mine.catch(() => undefined)
+      return mine
+    },
+  },
+})
+
 afterEach(() => {
   cleanup()
   localStorage.clear()

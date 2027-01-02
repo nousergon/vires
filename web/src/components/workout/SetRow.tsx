@@ -1,6 +1,7 @@
 import { type FocusEvent, useEffect, useState } from 'react'
 import { api, type SetEntry } from '../../lib/api'
-import { changeSetOfflineFirst } from '../../lib/setSync'
+import { changeSetOfflineFirst, deleteWithWaiting } from '../../lib/setSync'
+import { isChange } from '../../lib/setQueue'
 import { unlockAudioForTimers } from '../../lib/timer'
 import { withWriteFailure } from '../../lib/writeFailure'
 import type { RunTimer } from './ActiveWorkout'
@@ -55,7 +56,10 @@ function DeleteSetButton({
       className="text-slate-600 hover:text-red-400"
       onClick={async () => {
         const ok = await withWriteFailure('delete that set', () =>
-          api.deleteSet(sessionId, seId, setId),
+          deleteWithWaiting(
+            () => api.deleteSet(sessionId, seId, setId),
+            (entry) => isChange(entry) && entry.setId === setId,
+          ),
         )
         if (ok) onChanged()
       }}

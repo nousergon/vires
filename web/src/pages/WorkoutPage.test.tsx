@@ -166,7 +166,6 @@ describe('WorkoutPage — ActiveWorkout', () => {
           done: false,
           client_uuid: expect.any(String),
         }),
-        expect.any(AbortSignal),
       ),
     )
   })
@@ -219,8 +218,8 @@ describe('WorkoutPage — ActiveWorkout', () => {
     upd.mockResolvedValue(makeSet())
     fireEvent.click(screen.getByText('Skip', { selector: '.pt-1 button' }))
     await waitFor(() => expect(finish).toHaveBeenCalled())
-    expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, done: true, reps: 8 }, expect.any(AbortSignal))
-    expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }, expect.any(AbortSignal))
+    expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, done: true, reps: 8 })
+    expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 })
   })
 
   it('skips the rest timer when the per-exercise toggle is off', async () => {
@@ -275,7 +274,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const weight = await screen.findByDisplayValue('135')
     fireEvent.change(weight, { target: { value: '145' } })
     fireEvent.blur(weight)
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }, expect.any(AbortSignal)))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
   })
 
   it('cascades a weight edit into the subsequent sets', async () => {
@@ -295,9 +294,9 @@ describe('WorkoutPage — ActiveWorkout', () => {
     fireEvent.change(weights[0], { target: { value: '145' } }) // edit set 1
     fireEvent.blur(weights[0])
     // set 1 saved, and sets 2 + 3 auto-populate to 145
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }, expect.any(AbortSignal)))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }, expect.any(AbortSignal)))
-    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145 }, expect.any(AbortSignal))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }))
+    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145 })
   })
 
   it('uses the freshly edited rest value when a set is completed immediately', async () => {
@@ -330,7 +329,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const del = vi.spyOn(api, 'deleteSet').mockResolvedValue(undefined as unknown as void)
     renderWithProviders(<WorkoutPage />)
     fireEvent.click(await screen.findByTitle('Toggle warm-up'))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true }, expect.any(AbortSignal)))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true }))
     fireEvent.click(screen.getByText('✕'))
     await waitFor(() => expect(del).toHaveBeenCalledWith(10, 100, 1000))
   })
