@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type CalendarEntry, type PlannedWorkout } from '../lib/api'
 import { withWriteFailure } from '../lib/writeFailure'
-import { Button, PageTitle, Spinner } from '../components/ui'
+import { Button, LoadFailed, PageTitle, Spinner } from '../components/ui'
 import CoachSheet from '../components/CoachSheet'
 import CoachSummaryView from '../components/CoachSummaryView'
 import ObjectiveSheet from '../components/ObjectiveSheet'
@@ -106,14 +106,15 @@ export default function PlanPage() {
   const rangeStart = isoDate(weeks[0][0])
   const rangeEnd = isoDate(weeks[weeks.length - 1][6])
 
-  const { data: entries = [], isLoading } = useQuery({
+  const { data: entries, isLoading, refetch } = useQuery({
     queryKey: ['calendar', rangeStart, rangeEnd],
+    networkMode: 'offlineFirst',
     queryFn: () => api.calendar(rangeStart, rangeEnd),
   })
 
   const byDate = useMemo(() => {
     const m = new Map<string, CalendarEntry[]>()
-    entries.forEach((e) => m.set(e.date, [...(m.get(e.date) ?? []), e]))
+    entries?.forEach((e) => m.set(e.date, [...(m.get(e.date) ?? []), e]))
     return m
   }, [entries])
 
@@ -175,6 +176,8 @@ export default function PlanPage() {
 
           {isLoading ? (
             <Spinner />
+          ) : !entries ? (
+            <LoadFailed onRetry={refetch} />
           ) : (
             <CalendarGrid
               weeks={weeks}
@@ -188,7 +191,7 @@ export default function PlanPage() {
           <Legend />
 
           <AgendaSection
-            entries={entries}
+            entries={entries ?? []}
             onEditObjective={openObjective}
             onAddObjective={() => openObjective()}
             onGenerate={() => openCoach(true)}

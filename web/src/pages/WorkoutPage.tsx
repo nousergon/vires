@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, type PendingAilmentCheckIn } from '../lib/api'
 import { isoDate } from '../lib/calendar'
 import { reportWriteFailure, withWriteFailure } from '../lib/writeFailure'
-import { Button, Card, EmptyState, PageTitle, Sheet, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadFailed, PageTitle, Sheet, Spinner } from '../components/ui'
 import ActivityForm from '../components/ActivityForm'
 import { AilmentCheckInForm } from '../components/AilmentsPanel'
 import ActiveWorkout from '../components/workout/ActiveWorkout'
@@ -34,8 +34,9 @@ export default function WorkoutPage() {
 
 // --------------------------------------------------------------------------- //
 function StartView({ onStarted }: { onStarted: (id: number) => void }) {
-  const { data: templates = [], isLoading } = useQuery({
+  const { data: templates, isLoading, refetch } = useQuery({
     queryKey: ['templates'],
+    networkMode: 'offlineFirst',
     queryFn: api.listTemplates,
   })
   const startAction = 'start a workout'
@@ -79,6 +80,8 @@ function StartView({ onStarted }: { onStarted: (id: number) => void }) {
       </h2>
       {isLoading ? (
         <Spinner />
+      ) : !templates ? (
+        <LoadFailed onRetry={refetch} />
       ) : templates.length === 0 ? (
         <EmptyState title="No routines yet" hint="Build one in the Routines tab." />
       ) : (
