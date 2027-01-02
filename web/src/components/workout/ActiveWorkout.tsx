@@ -15,8 +15,10 @@ import { useCountdown, fmtClock, fireTimerAlert } from '../../lib/timer'
 import { useWakeLock } from '../../lib/wakeLock'
 import { reportWriteFailure, withWriteFailure } from '../../lib/writeFailure'
 import { useSettings } from '../../lib/useSettings'
+import { loadWorkout, sendChangesOf, waitingChanges, withChanges } from '../../lib/setSync'
 import { useTagSuggestions } from '../../lib/useTagSuggestions'
 import { Button, Card, EmptyState, Sheet, Spinner } from '../ui'
+import { WAITING_SETS } from '../WaitingSets'
 import ExercisePicker from '../ExercisePicker'
 import { RatingScale, TagsEditor } from '../SessionDetailSheet'
 import ExerciseBlock from './ExerciseBlock'
@@ -57,7 +59,10 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
 
   const { data: ws, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ['workout', id],
-    queryFn: () => api.getWorkout(id),
+    queryFn: () => loadWorkout(id),
+    // Without a connection the service worker answers, and what waits on the phone is laid over it.
+    networkMode: 'always',
+    refetchOnReconnect: true,
     // A 404 means the active-workout pointer is stale (the session was deleted) —
     // don't retry it; self-heal below. Other errors (transient) still retry.
     retry: (count, err) => !String((err as Error).message).startsWith('404') && count < 2,
@@ -68,7 +73,16 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
   useEffect(() => {
     if (missing) onClear()
   }, [missing, onClear])
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['workout', id] })
+  const invalidate = async () => {
+    // At once, because the server's answer can take long. If the phone can't be read, loading says so.
+    const waiting = await waitingChanges().catch(() => [])
+    if (waiting.length) {
+      qc.setQueryData<WorkoutSession>(['workout', id], (now) => now && withChanges(now, waiting))
+      // This sends them.
+      void qc.invalidateQueries({ queryKey: WAITING_SETS })
+    }
+    await qc.invalidateQueries({ queryKey: ['workout', id] })
+  }
 
   const runTimer: RunTimer = (kind, seId, setId, secs, onFinish) => {
     setTimerCtx({ seId, setId, kind })
@@ -115,11 +129,18 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
     onError: (e) => reportWriteFailure('reorder those exercises', e),
   })
   const finish = useMutation({
-    mutationFn: (
+    mutationFn: async (
       ratings?: { energy_level?: number; workout_intensity?: number; challenge_level?: number },
-    ) => api.finishWorkout(id, ratings),
+    ) => {
+      // The plan adapts to what was done, so it must not miss a check mark.
+      await sendChangesOf(id)
+      return api.finishWorkout(id, ratings)
+    },
+    // Else it waits without a word while there is no connection, and finishes by itself later.
+    networkMode: 'always',
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['workouts'] })
+      qc.invalidateQueries({ queryKey: WAITING_SETS })
       onClear()
       nav('/history')
     },
@@ -136,10 +157,10 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
 
   if (missing) return null // stale pointer cleared; parent switches to the start view
   if (isLoading) return <Spinner />
-  // A settled non-404 error (network blip, 500, etc.) leaves `ws` permanently
+  // A settled non-404 error (network blip, 500, etc.) on the first load leaves `ws`
   // undefined with no automatic retry — surface an explicit error state with an
   // escape hatch instead of spinning forever (the "wheel of death" bug).
-  if (error || !ws) {
+  if (!ws) {
     return (
       <div className="space-y-3">
         <EmptyState

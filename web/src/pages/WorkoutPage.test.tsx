@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import {
   renderWithProviders,
@@ -9,13 +10,25 @@ import {
   makeSessionExercise,
   makeSet,
   makeTemplateSummary,
+  givePhone,
 } from '../test/utils'
 import WorkoutPage, { ACTIVE_KEY } from './WorkoutPage'
 import { reorderedIds } from '../components/workout/ActiveWorkout'
-import { api } from '../lib/api'
+import WaitingSets from '../components/WaitingSets'
+import { api, FetchError } from '../lib/api'
+import { idbBackend } from '../lib/setQueue'
+
+// As in the app: `WaitingSets` sends what the page stores.
+const Page = () => (
+  <>
+    <WaitingSets />
+    <WorkoutPage />
+  </>
+)
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  givePhone()
   localStorage.removeItem(ACTIVE_KEY)
   vi.spyOn(api, 'getSettings').mockResolvedValue(SETTINGS)
   vi.spyOn(api, 'pendingAilmentCheckIns').mockResolvedValue([])
@@ -27,7 +40,7 @@ describe('WorkoutPage — StartView (no active workout)', () => {
     const start = vi.spyOn(api, 'startWorkout').mockResolvedValue(makeSession({ id: 42 }))
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ id: 42 }))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByText('Train')).toBeInTheDocument()
     expect(await screen.findByText('Push Day')).toBeInTheDocument()
 
@@ -41,21 +54,21 @@ describe('WorkoutPage — StartView (no active workout)', () => {
     vi.spyOn(api, 'listTemplates').mockResolvedValue([makeTemplateSummary({ id: 7, name: 'Push Day' })])
     const start = vi.spyOn(api, 'startWorkout').mockResolvedValue(makeSession({ id: 9 }))
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ id: 9 }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Start'))
     await waitFor(() => expect(start).toHaveBeenCalledWith({ template_id: 7 }))
   })
 
   it('shows an empty state with no routines', async () => {
     vi.spyOn(api, 'listTemplates').mockResolvedValue([])
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByText('No routines yet')).toBeInTheDocument()
   })
 
   it('opens the activity log sheet from "Log an activity"', async () => {
     vi.spyOn(api, 'listTemplates').mockResolvedValue([])
     vi.spyOn(api, 'listActivityTemplates').mockResolvedValue([])
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('🏃 Log an activity'))
     expect(await screen.findByText('Add activity')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('e.g. Ultimate frisbee')).toBeInTheDocument()
@@ -95,7 +108,7 @@ describe('WorkoutPage — StartView (no active workout)', () => {
     const start = vi.spyOn(api, 'startWorkout').mockResolvedValue(makeSession({ id: 42 }))
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ id: 42 }))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Start empty workout'))
 
     // The check-in modal blocks the start until submitted.
@@ -116,7 +129,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     // localStorage points at session 10, but it was deleted → getWorkout 404s.
     vi.spyOn(api, 'getWorkout').mockRejectedValue(new Error('404: Workout not found'))
     vi.spyOn(api, 'listTemplates').mockResolvedValue([])
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     // falls back to StartView instead of spinning forever, and clears the pointer
     expect(await screen.findByText('Start empty workout')).toBeInTheDocument()
     await waitFor(() => expect(localStorage.getItem(ACTIVE_KEY)).toBeNull())
@@ -127,7 +140,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     // retry beyond the built-in 2 — without an explicit error branch this used
     // to render <Spinner/> forever (the "wheel of death" bug).
     vi.spyOn(api, 'getWorkout').mockRejectedValue(new Error('500: internal error'))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     // The query's own retry (2 retries, default backoff) runs before settling.
     expect(await screen.findByText("Couldn't load this workout", {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.getByText('Retry')).toBeInTheDocument()
@@ -137,7 +150,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
 
   it('renders the active session with its exercises and sets', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByText('Push Day')).toBeInTheDocument()
     expect(screen.getByText('Bench Press')).toBeInTheDocument()
     expect(screen.getByText('Finish')).toBeInTheDocument()
@@ -148,7 +161,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('adds a set (uses target/ghost values)', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const log = vi.spyOn(api, 'logSet').mockResolvedValue(makeSet({ id: 1001 }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('+ Add set'))
     // Set creation now goes through the offline-first path: when
     // online it POSTs immediately, but carries a client-generated UUID for
@@ -170,7 +183,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('marks a set done and starts the rest timer', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: '2026-06-28T18:05:00Z' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     fireEvent.click(screen.getByTitle('Mark done'))
     await waitFor(() => expect(upd).toHaveBeenCalled())
@@ -180,11 +193,50 @@ describe('WorkoutPage — ActiveWorkout', () => {
     expect(screen.getByText('Skip')).toBeInTheDocument()
   })
 
+  it('a set or a value that is changed without a connection is lost, or the workout finishes without it', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    onlineManager.setOnline(false)
+    const sets = [makeSet(), makeSet({ id: 1001, set_number: 2 })]
+    const load = vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [makeSessionExercise({ sets })] }))
+    const upd = vi.spyOn(api, 'updateSet').mockRejectedValue(new FetchError('Failed to fetch'))
+    const finish = vi.spyOn(api, 'finishWorkout').mockResolvedValue(makeSession())
+    const alert = vi.spyOn(window, 'alert').mockReturnValue()
+    const first = renderWithProviders(<Page />)
+    const [weight] = await screen.findAllByDisplayValue('135')
+    fireEvent.change(weight, { target: { value: '145' } })
+    fireEvent.blur(weight)
+    await waitFor(() => expect(screen.getAllByDisplayValue('145')).toHaveLength(2))
+    fireEvent.click(screen.getAllByTitle('Mark done')[0])
+    expect(await screen.findByText('Rest')).toBeInTheDocument()
+    expect(await screen.findByText(/changes not sent yet: 2/)).toBeInTheDocument()
+    expect(upd).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+    first.unmount()
+
+    // Opened again: the server, or the service worker's copy, still has the old workout.
+    renderWithProviders(<Page />)
+    await waitFor(() => expect(screen.getAllByDisplayValue('145')).toHaveLength(2))
+    expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
+    // An answer that fails later must not take the workout away.
+    load.mockRejectedValue(new Error('Failed to fetch'))
+    fireEvent.click(screen.getByText('Finish'))
+    fireEvent.click(await screen.findByText('Skip', { selector: '.pt-1 button' }))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('There is no connection')))
+    expect(finish).not.toHaveBeenCalled()
+    expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
+    onlineManager.setOnline(true)
+    upd.mockResolvedValue(makeSet())
+    fireEvent.click(screen.getByText('Skip', { selector: '.pt-1 button' }))
+    await waitFor(() => expect(finish).toHaveBeenCalled())
+    expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, done: true, reps: 8, client_uuid: null })
+    expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145, client_uuid: null })
+  })
+
   it('skips the rest timer when the per-exercise toggle is off', async () => {
     localStorage.setItem('vires.restOn.100', '0')
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: '2026-06-28T18:05:00Z' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     fireEvent.click(screen.getByTitle('Mark done'))
@@ -198,7 +250,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     const a = makeSessionExercise({ id: 100, order_index: 0, exercise: makeBrief({ name: 'Bench Press' }) })
     const b = makeSessionExercise({ id: 101, order_index: 1, exercise: makeBrief({ id: 2, name: 'Squat' }) })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [a, b] }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Squat')
     expect(screen.getByLabelText('Drag to reorder Bench Press')).toBeInTheDocument()
     expect(screen.getByLabelText('Drag to reorder Squat')).toBeInTheDocument()
@@ -218,7 +270,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('edits the rest duration ad hoc', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const upd = vi.spyOn(api, 'updateWorkoutExercise').mockResolvedValue(makeSessionExercise())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     const rest = await screen.findByDisplayValue('90') // rest_seconds seeded at 90
     fireEvent.change(rest, { target: { value: '120' } })
     fireEvent.blur(rest)
@@ -228,11 +280,11 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('edits weight on blur', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     const weight = await screen.findByDisplayValue('135')
     fireEvent.change(weight, { target: { value: '145' } })
     fireEvent.blur(weight)
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, client_uuid: null }))
   })
 
   it('cascades a weight edit into the subsequent sets', async () => {
@@ -246,22 +298,22 @@ describe('WorkoutPage — ActiveWorkout', () => {
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [se] }))
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     const weights = screen.getAllByDisplayValue('135')
     fireEvent.change(weights[0], { target: { value: '145' } }) // edit set 1
     fireEvent.blur(weights[0])
     // set 1 saved, and sets 2 + 3 auto-populate to 145
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145 }))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145 }))
-    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145 })
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { weight: 145, client_uuid: null }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1001, { weight: 145, client_uuid: null }))
+    expect(upd).toHaveBeenCalledWith(10, 100, 1002, { weight: 145, client_uuid: null })
   })
 
   it('uses the freshly edited rest value when a set is completed immediately', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'updateWorkoutExercise').mockResolvedValue(makeSessionExercise())
     vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: 'x' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     const rest = await screen.findByDisplayValue('90') // rest seeded at 90
     fireEvent.change(rest, { target: { value: '60' } }) // change but don't blur/persist
     fireEvent.click(screen.getByTitle('Mark done'))
@@ -275,7 +327,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: 'x' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     fireEvent.click(screen.getByTitle('Mark done'))
     await waitFor(() => expect(vibrate).toHaveBeenCalled())
@@ -285,9 +337,9 @@ describe('WorkoutPage — ActiveWorkout', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
     const del = vi.spyOn(api, 'deleteSet').mockResolvedValue(undefined as unknown as void)
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByTitle('Toggle warm-up'))
-    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true }))
+    await waitFor(() => expect(upd).toHaveBeenCalledWith(10, 100, 1000, { is_warmup: true, client_uuid: null }))
     fireEvent.click(screen.getByText('✕'))
     await waitFor(() => expect(del).toHaveBeenCalledWith(10, 100, 1000))
   })
@@ -295,7 +347,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('removes an exercise', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const rm = vi.spyOn(api, 'removeWorkoutExercise').mockResolvedValue(undefined as unknown as void)
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('remove'))
     await waitFor(() => expect(rm).toHaveBeenCalledWith(10, 100))
   })
@@ -316,7 +368,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
       .spyOn(api, 'replaceWorkoutExercise')
       .mockResolvedValue(makeSessionExercise({ exercise: makeBrief({ id: 55 }) }))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('replace'))
     // Sheet opens on the ranked similar-exercise list — no search/drag needed.
     expect(await screen.findByText('Replace Bench Press')).toBeInTheDocument()
@@ -332,7 +384,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
       .spyOn(api, 'replaceWorkoutExercise')
       .mockResolvedValue(makeSessionExercise({ exercise: makeBrief({ id: 77 }) }))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('replace'))
     fireEvent.change(await screen.findByPlaceholderText('Or search for any exercise…'), {
       target: { value: 'chest press' },
@@ -344,7 +396,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('finishes the workout by skipping the end-of-workout rating', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const fin = vi.spyOn(api, 'finishWorkout').mockResolvedValue(makeSession({ ended_at: 'x' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Finish')) // header → opens the finish sheet
     fireEvent.click(await screen.findByText('Skip'))
     await waitFor(() => expect(fin).toHaveBeenCalledWith(10, undefined))
@@ -354,7 +406,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('records the end-of-workout energy + intensity + challenge ratings on finish', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const fin = vi.spyOn(api, 'finishWorkout').mockResolvedValue(makeSession({ ended_at: 'x' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Finish')) // open sheet
     fireEvent.click(await screen.findByLabelText('Energy level 8'))
     fireEvent.click(await screen.findByLabelText('Workout intensity 6'))
@@ -374,7 +426,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('edits session tags (also how pre-workout fuel like coffee/creatine is logged now)', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const upd = vi.spyOn(api, 'updateWorkout').mockResolvedValue(makeSession())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(screen.queryByText('Pre-workout food / drink / supps')).not.toBeInTheDocument()
     const tagInput = await screen.findByPlaceholderText('+ add tag')
     fireEvent.change(tagInput, { target: { value: 'coffee' } })
@@ -386,14 +438,14 @@ describe('WorkoutPage — ActiveWorkout', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     const del = vi.spyOn(api, 'deleteWorkout').mockResolvedValue(undefined as unknown as void)
     vi.stubGlobal('confirm', () => true)
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Discard workout'))
     await waitFor(() => expect(del).toHaveBeenCalledWith(10))
   })
 
   it('opens the exercise picker', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('+ Add exercise'))
     expect(await screen.findByText('Add exercise')).toBeInTheDocument() // picker sheet title
   })
@@ -402,7 +454,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'listExercises').mockResolvedValue([makeExercise({ id: 9, name: 'Lat Pulldown' })])
     const add = vi.spyOn(api, 'addWorkoutExercise').mockResolvedValue(makeSessionExercise())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('+ Add exercise'))
     fireEvent.change(await screen.findByPlaceholderText(/Search/), { target: { value: 'lat' } })
     fireEvent.click(await screen.findByText('Lat Pulldown'))
@@ -427,7 +479,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
       },
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [se] }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByText(/Last time/)).toHaveTextContent('130lb×8')
   })
 
@@ -444,7 +496,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
       },
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [se] }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByText(/Last time/)).toHaveTextContent('0:45')
   })
 
@@ -457,7 +509,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [timed] }))
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Plank')
     fireEvent.click(screen.getByTitle('Start hold')) // ▶ → hold timer
     expect(await screen.findByText('Hold')).toBeInTheDocument()
@@ -479,7 +531,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [timed] }))
     const upd = vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Plank')
     fireEvent.click(screen.getByTitle('Start hold')) // ▶ → hold timer
     expect(await screen.findByText('Hold')).toBeInTheDocument()
@@ -493,7 +545,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
 
   it('hides the weight column when its toggle is turned off', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     expect(await screen.findByDisplayValue('135')).toBeInTheDocument() // weight cell visible
     fireEvent.click(screen.getByRole('button', { name: 'Weight' }))
     expect(screen.queryByDisplayValue('135')).not.toBeInTheDocument()
@@ -503,7 +555,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
 
   it('enables a hold timer on a rep exercise via the Timer toggle', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     expect(screen.queryByTitle('Start hold')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Timer' }))
@@ -515,7 +567,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
   it('exposes an editable seconds field on the running rest bar', async () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: '2026-06-28T18:05:00Z' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     fireEvent.click(screen.getByTitle('Mark done'))
     await screen.findByText('Rest')
@@ -532,7 +584,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     })
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [se] }))
     vi.spyOn(api, 'updateSet').mockResolvedValue(makeSet({ completed_at: '2026-06-28T18:05:00Z' }))
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     await screen.findByText('Bench Press')
     fireEvent.click(screen.getAllByTitle('Mark done')[0]) // complete the first set
     const restBar = await screen.findByText('Rest')
@@ -564,16 +616,13 @@ describe('WorkoutPage — a failed write is never silent', () => {
         ],
       }),
     )
-    const update = vi
-      .spyOn(api, 'updateSet')
-      .mockRejectedValue(new Error('502: Bad Gateway'))
+    vi.spyOn(idbBackend, 'update').mockRejectedValue(new Error('no space'))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByTitle('Mark done'))
 
-    await waitFor(() => expect(update).toHaveBeenCalled())
     await waitFor(() =>
-      expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('log that set')),
+      expect(window.alert).toHaveBeenCalledWith(expect.stringContaining("Couldn't log that set: This phone can't store it.")),
     )
     // The rest countdown must NOT have started: a set that did not log must
     // not start a rest timer or otherwise claim it was recorded. The countdown
@@ -595,7 +644,7 @@ describe('WorkoutPage — a failed write is never silent', () => {
     ])
     vi.spyOn(api, 'replaceWorkoutExercise').mockRejectedValue(new Error('502: Bad Gateway'))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('replace'))
     fireEvent.click(await screen.findByText('Dumbbell Bench Press'))
 
@@ -608,7 +657,7 @@ describe('WorkoutPage — a failed write is never silent', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession())
     vi.spyOn(api, 'finishWorkout').mockRejectedValue(new Error('502: Bad Gateway'))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('Finish'))
     fireEvent.click(await screen.findByText('Skip'))
 
@@ -640,7 +689,7 @@ describe('WorkoutPage — replacing with an exercise the catalog lacks', () => {
       .spyOn(api, 'replaceWorkoutExercise')
       .mockResolvedValue(makeSessionExercise({ exercise: makeBrief({ id: 900 }) }))
 
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('replace'))
     fireEvent.change(await screen.findByPlaceholderText('Or search for any exercise…'), {
       target: { value: 'hanging knee raise' },
@@ -662,7 +711,7 @@ describe('WorkoutPage — replacing with an exercise the catalog lacks', () => {
       makeExercise({ id: 319, name: 'Hanging Leg Raise' }),
       makeExercise({ id: 320, name: 'Hanging Pike' }),
     ])
-    renderWithProviders(<WorkoutPage />)
+    renderWithProviders(<Page />)
     fireEvent.click(await screen.findByText('replace'))
     fireEvent.change(await screen.findByPlaceholderText('Or search for any exercise…'), {
       target: { value: 'Hanging Pike' },

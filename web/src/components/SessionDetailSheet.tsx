@@ -8,12 +8,14 @@ import {
   type WeightUnit,
   type WorkoutSession,
 } from '../lib/api'
-import { reportWriteFailure } from '../lib/writeFailure'
+import { reportWriteFailure, withWriteFailure } from '../lib/writeFailure'
+import { changeSetOfflineFirst, loadWorkout } from '../lib/setSync'
 import { useSettings } from '../lib/useSettings'
 import { useTagSuggestions } from '../lib/useTagSuggestions'
 import { fmtClock } from '../lib/timer'
 import { fmtDistance, fmtElevation, fmtLoad, fmtPack } from '../lib/units'
 import { Button, Sheet, Spinner } from './ui'
+import { WAITING_SETS } from './WaitingSets'
 
 const selectOnFocus = (e: FocusEvent<HTMLInputElement>) => e.currentTarget.select()
 
@@ -229,8 +231,8 @@ function SetEditRow({
   const [reps, setReps] = useState(set.reps?.toString() ?? '')
 
   const save = async (patch: { weight?: number; reps?: number }) => {
-    await api.updateSet(sessionId, se.id, set.id, patch)
-    onSaved()
+    // As in an open workout: a change that waits for this set must not undo this one later.
+    if (await withWriteFailure('save that value', () => changeSetOfflineFirst(sessionId, se.id, set, patch))) onSaved()
   }
 
   const cell =
@@ -283,11 +285,14 @@ export default function SessionDetailSheet({
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ['workout', sessionId],
-    queryFn: () => api.getWorkout(sessionId as number),
+    // As the Train tab loads it, because both keep it under this key.
+    queryFn: () => loadWorkout(sessionId as number),
     enabled: sessionId != null,
   })
 
   const refresh = () => {
+    // This sends what waits on the phone.
+    qc.invalidateQueries({ queryKey: WAITING_SETS })
     qc.invalidateQueries({ queryKey: ['workout', sessionId] })
     qc.invalidateQueries({ queryKey: ['workouts'] })
     qc.invalidateQueries({ queryKey: ['records'] })

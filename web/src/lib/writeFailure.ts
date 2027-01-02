@@ -1,5 +1,8 @@
 import { ApiError, FetchError } from './api'
 
+/** A failure on the phone itself, in words that the person may read. */
+export class PhoneError extends Error {}
+
 // One place where a failed write becomes visible to the user.
 //
 // Every mutating call in this app went through an un-awaited, un-caught
@@ -20,6 +23,7 @@ import { ApiError, FetchError } from './api'
 // single-call-site change from here, which is the reason this helper exists at
 // all rather than an `alert` inlined at each of the twelve write sites.
 function failureReason(err: unknown): string {
+  if (err instanceof PhoneError) return err.message
   if (err instanceof FetchError) return 'There is no connection to Vires.'
   if (err instanceof ApiError) {
     switch (err.status) {

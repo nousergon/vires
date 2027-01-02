@@ -10,6 +10,8 @@
 // logic runs on real IndexedDB in the browser AND on an in-memory backend under
 // Vitest/jsdom (which has no usable IndexedDB). Nothing here touches the DOM.
 
+import type { SetUpdate } from '../../../shared/workout'
+
 export interface PendingSet {
   // Client-generated UUID — the primary key AND the server-side dedup key.
   clientUuid: string
@@ -30,11 +32,29 @@ export interface PendingSet {
   enqueuedAt: number
 }
 
+/** New values of a set that the server has already, such as its check mark. A set has one entry at most. */
+export interface PendingChange {
+  clientUuid: `change-${string}`
+  sessionId: number
+  seId: number
+  setId: number
+  // With the set's `client_uuid`, so the server doesn't take it for a later set with the same number.
+  fields: SetUpdate
+  // New with every change, so that a newer one isn't taken for the one that was just sent.
+  version: string
+  enqueuedAt: number
+}
+
+export type Pending = PendingSet | PendingChange
+export const isChange = (entry: Pending): entry is PendingChange => 'setId' in entry
+
 // Minimal async key/value surface the queue needs. Keys are clientUuid.
 export interface QueueBackend {
-  getAll(): Promise<PendingSet[]>
-  put(entry: PendingSet): Promise<void>
+  getAll(): Promise<Pending[]>
+  put(entry: Pending): Promise<void>
   delete(clientUuid: string): Promise<void>
+  /** Stores what `next` makes of the entry, or deletes it for `undefined`, in one step that nothing else comes between. */
+  update(clientUuid: string, next: (entry?: Pending) => Pending | undefined): Promise<void>
 }
 
 export const DB_NAME = 'vires-offline'
@@ -76,9 +96,21 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
 }
 
 export const idbBackend: QueueBackend = {
-  getAll: () => tx('readonly', (s) => s.getAll() as IDBRequest<PendingSet[]>),
+  // A browser without IndexedDB never stored anything. A read that fails is an error, because something may wait.
+  getAll: async () =>
+    typeof indexedDB === 'undefined' ? [] : tx('readonly', (s) => s.getAll() as IDBRequest<Pending[]>),
   put: (entry) => tx('readwrite', (s) => s.put(entry)).then(() => undefined),
   delete: (clientUuid) => tx('readwrite', (s) => s.delete(clientUuid)).then(() => undefined),
+  update: (clientUuid, next) =>
+    tx('readwrite', (s) => {
+      const entry = s.get(clientUuid) as IDBRequest<Pending | undefined>
+      entry.onsuccess = () => {
+        const changed = next(entry.result)
+        if (changed) s.put(changed)
+        else s.delete(clientUuid)
+      }
+      return entry
+    }).then(() => undefined),
 }
 
 // ---- queue operations (backend-agnostic) ---------------------------------- //
@@ -93,10 +125,27 @@ export async function enqueue(
   await backend.put(entry)
 }
 
-export async function listPending(backend: QueueBackend = defaultBackend()): Promise<PendingSet[]> {
+export async function listPending(backend: QueueBackend = defaultBackend()): Promise<Pending[]> {
   const all = await backend.getAll()
   // Oldest first — replay in the order the user logged them.
   return all.slice().sort((a, b) => a.enqueuedAt - b.enqueuedAt)
+}
+
+/** Lays a change over the one of the same set that waits already, field by field. */
+export async function enqueueChange(
+  change: PendingChange,
+  backend: QueueBackend = defaultBackend(),
+): Promise<void> {
+  await backend.update(change.clientUuid, (waiting) =>
+    waiting && isChange(waiting) ? { ...change, fields: { ...waiting.fields, ...change.fields } } : change,
+  )
+}
+
+/** Removes an entry, unless a newer change took its place meanwhile. */
+export async function removeEntry(entry: Pending, backend: QueueBackend = defaultBackend()): Promise<void> {
+  await backend.update(entry.clientUuid, (waiting) =>
+    waiting && isChange(waiting) && isChange(entry) && waiting.version !== entry.version ? waiting : undefined,
+  )
 }
 
 export async function remove(

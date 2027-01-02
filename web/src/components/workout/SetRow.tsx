@@ -1,5 +1,6 @@
 import { type FocusEvent, useEffect, useState } from 'react'
 import { api, type SetEntry } from '../../lib/api'
+import { changeSetOfflineFirst } from '../../lib/setSync'
 import { unlockAudioForTimers } from '../../lib/timer'
 import { withWriteFailure } from '../../lib/writeFailure'
 import type { RunTimer } from './ActiveWorkout'
@@ -24,7 +25,7 @@ function SetNumButton({
     <button
       onClick={async () => {
         const ok = await withWriteFailure('toggle warm-up', () =>
-          api.updateSet(sessionId, seId, set.id, { is_warmup: !set.is_warmup }),
+          changeSetOfflineFirst(sessionId, seId, set, { is_warmup: !set.is_warmup }),
         )
         if (ok) onChanged()
       }}
@@ -110,7 +111,7 @@ export default function SetRow({
   const seconds = () => (dur === '' ? holdDefault : Number(dur))
 
   const save = (patch: { weight?: number; reps?: number; duration_seconds?: number }) =>
-    api.updateSet(sessionId, seId, set.id, patch)
+    changeSetOfflineFirst(sessionId, seId, set, patch)
 
   // Persist a single edited field, then cascade the new value into every later
   // set of this exercise (auto-populate). Only cascades on an actual change.
@@ -121,6 +122,7 @@ export default function SetRow({
   ) {
     if (!(await withWriteFailure('save that value', () => save({ [field]: value })))) return
     if (value !== undefined && value !== prev) onCascade(set.set_number, { [field]: value })
+    onChanged()
   }
 
   // Persist whichever toggled-on fields the row carries, mark the set done, and
@@ -141,14 +143,12 @@ export default function SetRow({
     if (cols.weight) patch.weight = weight === '' ? undefined : Number(weight)
     if (cols.reps) patch.reps = reps === '' ? undefined : Number(reps)
     if (cols.timer) patch.duration_seconds = seconds()
-    // The set is not done until the API says so. Reported 2026-08-03: with the
-    // API wedged, tapping ✓ did nothing at all and gave no reason — the button
-    // sat un-ticked while the user kept tapping it. Never ping or start the
-    // rest countdown for a set that did not actually log; a confirmation beep
-    // over a discarded write is worse than the silence it replaced.
+    // The set is done once the phone has it. Never ping or start
+    // the rest countdown for a set that isn't stored; a confirmation beep over
+    // a discarded write is worse than silence.
     const ok = await withWriteFailure(
       nowDone ? 'log that set' : 'un-tick that set',
-      () => api.updateSet(sessionId, seId, set.id, patch),
+      () => changeSetOfflineFirst(sessionId, seId, set, patch),
     )
     if (!ok) return
     if (nowDone) {
