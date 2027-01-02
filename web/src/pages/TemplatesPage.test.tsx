@@ -9,7 +9,7 @@ import {
   makeTemplateSummary,
 } from '../test/utils'
 import TemplatesPage from './TemplatesPage'
-import { api } from '../lib/api'
+import { api, FetchError } from '../lib/api'
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -74,6 +74,57 @@ describe('TemplatesPage', () => {
     expect(await screen.findByText('Edit routine')).toBeInTheDocument()
     expect(screen.getByText('Bench')).toBeInTheDocument()
     expect(screen.getByText('Save changes')).toBeInTheDocument()
+  })
+
+  it('an edited routine is lost without a word', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(api, 'listTemplates').mockResolvedValue([makeTemplateSummary()])
+    vi.spyOn(api, 'getTemplate').mockResolvedValue(makeTemplate())
+    vi.spyOn(api, 'updateTemplate')
+      .mockRejectedValueOnce(new FetchError())
+      .mockResolvedValue(makeTemplate({ name: 'Pull' }))
+    renderWithProviders(<TemplatesPage />)
+    fireEvent.click(await screen.findByText('Push Day'))
+    fireEvent.change(await screen.findByPlaceholderText(/Routine name/), { target: { value: 'Pull' } })
+    fireEvent.click(screen.getByText('Save changes'))
+
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("Couldn't save that routine")))
+    expect(screen.getByPlaceholderText(/Routine name/)).toHaveValue('Pull')
+    await waitFor(() => expect(screen.getByText('Save changes')).toBeEnabled())
+    fireEvent.click(screen.getByText('Save changes'))
+    await waitFor(() => expect(screen.queryByText('Edit routine')).not.toBeInTheDocument())
+  })
+
+  it("a routine that can't be opened looks like a dead button", async () => {
+    vi.spyOn(api, 'listTemplates').mockResolvedValue([makeTemplateSummary()])
+    vi.spyOn(api, 'getTemplate').mockRejectedValueOnce(new FetchError()).mockResolvedValue(makeTemplate())
+    renderWithProviders(<TemplatesPage />)
+    fireEvent.click(await screen.findByText('Push Day'))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't open that routine. Try again.")
+    fireEvent.click(screen.getByText('Push Day'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(await screen.findByText('Edit routine')).toBeInTheDocument()
+  })
+
+  it('ignores an earlier open failure after a second tap', async () => {
+    vi.spyOn(api, 'listTemplates').mockResolvedValue([makeTemplateSummary()])
+    vi.spyOn(api, 'getTemplate').mockRejectedValueOnce(new FetchError()).mockResolvedValue(makeTemplate())
+    renderWithProviders(<TemplatesPage />)
+    const routine = await screen.findByText('Push Day')
+    fireEvent.click(routine)
+    fireEvent.click(routine)
+    expect(await screen.findByText('Edit routine')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reports a failed routine deletion', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(api, 'listTemplates').mockResolvedValue([makeTemplateSummary()])
+    vi.spyOn(api, 'deleteTemplate').mockRejectedValue(new FetchError())
+    renderWithProviders(<TemplatesPage />)
+    fireEvent.click(await screen.findByText('Delete'))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("Couldn't delete that routine")))
   })
 
   it('deletes a routine after confirm', async () => {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
@@ -10,6 +10,7 @@ import {
 import { Button, Card, EmptyState, PageTitle, Sheet, Spinner } from '../components/ui'
 import ExercisePicker from '../components/ExercisePicker'
 import { useSettings } from '../lib/useSettings'
+import { reportWriteFailure } from '../lib/writeFailure'
 
 interface DraftRow extends TemplateExerciseInput {
   name: string
@@ -23,15 +24,33 @@ export default function TemplatesPage() {
     queryFn: api.listTemplates,
   })
   const [editing, setEditing] = useState<Template | 'new' | null>(null)
+  const [openFailed, setOpenFailed] = useState(false)
+  const latestOpen = useRef(0)
+
+  async function openRoutine(id: number | 'new') {
+    const attempt = ++latestOpen.current
+    setOpenFailed(false)
+    try {
+      const routine = id === 'new' ? 'new' : await api.getTemplate(id)
+      if (attempt === latestOpen.current) setEditing(routine)
+    } catch {
+      if (attempt === latestOpen.current) setOpenFailed(true)
+    }
+  }
 
   const del = useMutation({
     mutationFn: (id: number) => api.deleteTemplate(id),
+    onError: (e) => reportWriteFailure('delete that routine', e),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['templates'] }),
   })
 
   return (
     <div>
-      <PageTitle right={<Button onClick={() => setEditing('new')}>New</Button>}>Routines</PageTitle>
+      <PageTitle right={<Button onClick={() => openRoutine('new')}>New</Button>}>Routines</PageTitle>
+
+      {openFailed && (
+        <p role="alert" className="mb-2 text-sm text-red-400">Couldn't open that routine. Try again.</p>
+      )}
 
       {isLoading ? (
         <Spinner />
@@ -43,7 +62,7 @@ export default function TemplatesPage() {
             <Card key={t.id} className="flex items-center justify-between">
               <button
                 className="flex-1 text-left"
-                onClick={async () => setEditing(await api.getTemplate(t.id))}
+                onClick={() => openRoutine(t.id)}
               >
                 <div className="font-semibold text-slate-100">{t.name}</div>
                 <div className="text-xs text-slate-400">{t.exercise_count} exercises</div>
@@ -113,6 +132,7 @@ function TemplateEditor({
         ? api.updateTemplate(initial.id, { name, exercises })
         : api.createTemplate({ name, exercises })
     },
+    onError: (e) => reportWriteFailure('save that routine', e),
     onSuccess: (saved) => {
       // Show the coach's swap feedback before closing, rather than silently
       // accepting the substitution — the whole point of computing it.
