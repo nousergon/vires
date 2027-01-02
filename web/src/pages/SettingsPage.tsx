@@ -6,6 +6,7 @@ import { authClient } from '../lib/authClient'
 import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
+import { reportWriteFailure } from '../lib/writeFailure'
 import { Button, Card, PageTitle } from '../components/ui'
 
 export default function SettingsPage() {
@@ -18,7 +19,9 @@ export default function SettingsPage() {
   useEffect(() => setDraft(current), [current])
 
   const save = useMutation({
+    networkMode: 'always',
     mutationFn: () => api.updateSettings(draft),
+    onError: (e) => reportWriteFailure('save the settings', e),
     onSuccess: (s) => {
       qc.setQueryData(['settings'], s)
       setSaved(true)
@@ -109,7 +112,7 @@ export default function SettingsPage() {
       </Card>
 
       <Button className="mt-4 w-full" onClick={() => save.mutate()} disabled={save.isPending}>
-        {saved ? 'Saved ✓' : 'Save settings'}
+        {saved && save.isSuccess ? 'Saved ✓' : 'Save settings'}
       </Button>
 
       <Account />
@@ -125,12 +128,10 @@ function Account() {
   const { me } = useAuth()
   const nav = useNavigate()
   const logout = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
-      // Sign-out lives entirely on the shared nousergon-auth service since
-      // the phase-2 cutover retired the legacy vires_session
-      // cookie/endpoint; still clear the locally cached identity token so a
-      // stale one can't be reused before the next probe re-fetches it.
-      await authClient.signOut().catch(() => {})
+      const result = await authClient.signOut()
+      if (result?.error) throw result.error
       clearIdentityToken()
     },
     onSuccess: () => nav('/login', { replace: true }),
@@ -153,6 +154,11 @@ function Account() {
       >
         Log out
       </Button>
+      {logout.isError && (
+        <p role="alert" className="text-sm text-red-400">
+          You are still signed in. Check the connection and try again.
+        </p>
+      )}
     </Card>
   )
 }
