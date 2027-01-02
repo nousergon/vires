@@ -36,10 +36,23 @@ const BASE = '/app/api'
 // fresh visitor too, and RequireAuth already redirects off that result).
 const AUTH_PROBE_PATH = '/auth/me'
 
+export class ApiError extends Error {
+  readonly status: number
+  readonly detail: unknown
+
+  constructor(status: number, detail: unknown, statusText = '') {
+    super(`${status}: ${detail ?? statusText}`)
+    this.status = status
+    this.detail = detail
+  }
+}
+
+export class FetchError extends Error {}
+
 /** Nobody is signed in: the sign-in service says so, or the server refused the token. */
-export class SignedOutError extends Error {
+export class SignedOutError extends ApiError {
   constructor() {
-    super('401: Not signed in')
+    super(401, 'Not signed in')
   }
 }
 
@@ -67,17 +80,19 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
+  }).catch(() => {
+    throw new FetchError('Failed to fetch')
   })
   // Without a token a 401 says nothing about the session.
   if (res.status === 401 && token) return endSession(path)
   if (!res.ok) {
-    let detail = res.statusText
+    let detail: unknown
     try {
-      detail = (await res.json()).detail ?? detail
+      detail = (await res.json()).detail
     } catch {
       /* non-JSON error body */
     }
-    throw new Error(`${res.status}: ${detail}`)
+    throw new ApiError(res.status, detail, res.statusText)
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
