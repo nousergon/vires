@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
+  WORKOUT_PAGE_SIZE,
   type ExerciseRecords,
   type RecordMetric,
   type RecordWindow,
@@ -48,11 +49,19 @@ export default function HistoryPage() {
 function SessionsView() {
   const qc = useQueryClient()
   const unit = useSettings().weight_unit
-  const { data: workouts, isLoading, refetch } = useQuery({
+  // Keep a cached flat list visible if the first paged request fails.
+  const cached = qc.getQueryState(['workouts'])
+  if (Array.isArray(cached?.data)) {
+    qc.setQueryData(['workouts'], { pages: [cached.data], pageParams: [0] }, { updatedAt: cached.dataUpdatedAt })
+  }
+  const { data, isLoading, refetch, hasNextPage, fetchNextPage, isFetching, isFetchNextPageError } = useInfiniteQuery({
     queryKey: ['workouts'],
     networkMode: 'offlineFirst',
-    queryFn: api.listWorkouts,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.listWorkouts(pageParam),
+    getNextPageParam: (last, _, offset) => last.length === WORKOUT_PAGE_SIZE ? offset + last.length : undefined,
   })
+  const showOlder = () => fetchNextPage({ cancelRefetch: false })
   const [detailId, setDetailId] = useState<number | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(new Set())
@@ -96,7 +105,8 @@ function SessionsView() {
   }
 
   if (isLoading) return <Spinner />
-  if (!workouts) return <LoadFailed onRetry={refetch} />
+  if (!data) return <LoadFailed onRetry={refetch} />
+  const workouts = [...new Map(data.pages.flat().map((w) => [w.id, w])).values()]
   if (workouts.length === 0)
     return <EmptyState title="No workouts yet" hint="Your finished workouts show up here." />
 
@@ -104,7 +114,7 @@ function SessionsView() {
     <>
       <div className="mb-2 flex items-center justify-between">
         <span className="text-xs text-slate-500">
-          {selecting ? `${selected.size} selected` : `${workouts.length} workouts`}
+          {selecting ? `${selected.size} selected` : `${workouts.length}${hasNextPage ? '+' : ''} workouts`}
         </span>
         <button
           className="text-sm text-amber-300 hover:text-amber-200"
@@ -159,6 +169,13 @@ function SessionsView() {
             </Card>
           )
         })}
+        {isFetchNextPageError ? (
+          <LoadFailed onRetry={showOlder} />
+        ) : hasNextPage && (
+          <Button variant="secondary" className="w-full" disabled={isFetching} onClick={showOlder}>
+            Show older
+          </Button>
+        )}
       </div>
 
       {selecting && (
