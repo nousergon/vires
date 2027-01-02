@@ -1,6 +1,6 @@
 # Architecture
 
-Vires is moving from a Python server to one in TypeScript. Until the switch, both are in this repository and in every release. They read the same settings and the same SQLite file, and answer at the same addresses. The screens need the TypeScript server: only it gives each set an identity (`client_uuid`) and refuses a late change that names another one. So a host with the Python server stays on a release from before that, until its switch.
+Vires is moving from a Python server to one in TypeScript. Until the switch, both are in this repository and in every release. They read the same settings and the same SQLite file, and answer at the same addresses. The screens don't know which one answers.
 
 | Folder          | What it owns                                                                     |
 | --------------- | -------------------------------------------------------------------------------- |
