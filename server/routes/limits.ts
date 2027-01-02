@@ -29,7 +29,6 @@ export function limits({ db, now }: Outside) {
   function write<T>(c: Context<Signed>, status: 200 | 201, work: () => T) {
     return c.json(transaction(db, work), status);
   }
-  const today = () => now().toISOString().slice(0, 10);
   const constraints = db.prepare(
     `SELECT id, kind, label, directives, defer_to_professional, is_active, created_at, updated_at
      FROM training_constraints WHERE user_id = ? AND tenant_id = ? AND (?3 IS NULL OR id = ?3)
@@ -107,11 +106,11 @@ export function limits({ db, now }: Outside) {
     return rows.map((ep) => withHistory(owner, ep));
   }
 
-  function change({ user, tenant }: Owner, ep: shapes.AilmentEpisode, body: shapes.AilmentUpdate) {
+  function change({ user, tenant, dayOf }: Owner, ep: shapes.AilmentEpisode, body: shapes.AilmentUpdate) {
     const label = body.label ?? ep.label;
     const notes = body.notes === undefined ? ep.notes : body.notes;
     const status = body.status ?? ep.status;
-    const resolved = !body.status ? ep.resolved_at : status === 'resolved' ? today() : null;
+    const resolved = !body.status ? ep.resolved_at : status === 'resolved' ? dayOf(now()) : null;
     if (label !== ep.label || notes !== ep.notes || status !== ep.status || resolved !== ep.resolved_at)
       updateEpisode.run(label, notes, status, resolved, timestamp(now()), user, tenant, ep.id);
   }
@@ -154,7 +153,7 @@ export function limits({ db, now }: Outside) {
     })
     .get('/ailments', (c) => c.json(list(c.var, c.req.query('status'))))
     .get('/ailments/pending-check-ins', (c) => {
-      const day = shapes.AilmentEpisode.shape.onset_date.parse(c.req.query('date') ?? today());
+      const day = shapes.AilmentEpisode.shape.onset_date.parse(c.req.query('date') ?? c.var.dayOf(now()));
       return c.json(
         list(c.var)
           .filter((ep) => !ep.check_ins.some((check) => check.check_in_date === day))
@@ -169,7 +168,7 @@ export function limits({ db, now }: Outside) {
     })
     .post('/ailments', async (c) => {
       const b = shapes.AilmentInput.parse(await json(c.req));
-      const day = b.onset_date ?? today();
+      const day = b.onset_date ?? c.var.dayOf(now());
       const time = timestamp(now());
       const { user, tenant } = c.var;
       return write(c, 201, () => {
@@ -189,7 +188,7 @@ export function limits({ db, now }: Outside) {
     .post('/ailments/:id/check-ins', async (c) => {
       const id = Id.parse(c.req.param('id'));
       const { severity, note, check_in_date } = shapes.CheckInInput.parse(await json(c.req));
-      const day = check_in_date ?? today();
+      const day = check_in_date ?? c.var.dayOf(now());
       return write(c, 201, () => {
         const ep = episode(c.var, id);
         if (ep.status === 'resolved')

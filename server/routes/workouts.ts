@@ -340,8 +340,9 @@ export function workouts(outside: Outside, { autoregulation }: Config) {
     const day = fulfilled(user, tenant, user, tenant, workout.id);
     if (!day) return;
     const unit = getOrCreate(owner).weight_unit;
-    const time = timestamp(now());
-    const today = time.slice(0, 10);
+    const instant = now();
+    const time = timestamp(instant);
+    const today = owner.dayOf(instant);
     const adjustments = [];
     for (const { exercise, sets, ...targets } of workout.exercises) {
       const next = Upcoming.array().parse(
