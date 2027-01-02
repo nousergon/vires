@@ -33,6 +33,8 @@ from api.main import app
 from api.schemas.coach import ProgramSpec
 
 START = datetime(2028, 5, 10, 9, 0, tzinfo=UTC)  # a Wednesday
+SAMPLE_UUID = "aaaaaaaa-0000-4000-8000-000000000001"
+REPLAY_UUID = "bbbbbbbb-0000-4000-8000-000000000001"
 EXERCISES = (
     "Barbell Squat", "Barbell Full Squat", "Leg Press", "Romanian Deadlift", "Barbell Deadlift",
     "Sumo Deadlift", "Dumbbell Lunges", "Standing Military Press", "Dumbbell Shoulder Press",
@@ -115,14 +117,25 @@ def _tables(db: sqlite3.Connection) -> list[str]:
     return [name for (name,) in found]
 
 
+def _recorded(row: dict) -> dict:
+    """Keep only the two set identities supplied by the sample."""
+    if "client_uuid" in row and row["client_uuid"] not in (SAMPLE_UUID, REPLAY_UUID):
+        row["client_uuid"] = None
+    return row
+
+
 def _rows(db: sqlite3.Connection, table: str) -> list[dict]:
     kinds = {c[1]: c[2] for c in db.execute(f"PRAGMA table_info({table})")}
     names = (["rowid"] if table == "exercises_fts" else []) + list(kinds)
     return [
-        {
-            name: json.loads(value) if kinds.get(name) == "JSON" and value is not None else value
-            for name, value in zip(names, row, strict=True)
-        }
+        _recorded(
+            {
+                name: json.loads(value)
+                if kinds.get(name) == "JSON" and value is not None
+                else value
+                for name, value in zip(names, row, strict=True)
+            }
+        )
         for row in db.execute(f"SELECT {', '.join(names)} FROM {table} ORDER BY 1")
     ]
 
@@ -171,12 +184,16 @@ def make_sample(tables: str) -> str:
             session.commit()
         _live(server)
         db.commit()
+        db.row_factory = sqlite3.Row
         lines = [tables]
         for table in _tables(db):
             for row in db.execute(
                 f"SELECT {'rowid, *' if table == 'exercises_fts' else '*'} FROM {table} ORDER BY 1"
             ).fetchall():
-                values = ", ".join(db.execute("SELECT quote(?)", (v,)).fetchone()[0] for v in row)
+                values = ", ".join(
+                    db.execute("SELECT quote(?)", (v,)).fetchone()[0]
+                    for v in _recorded(dict(row)).values()
+                )
                 names = " (rowid, name, keywords)" if table == "exercises_fts" else ""
                 lines.append(f"INSERT INTO {table}{names} VALUES ({values});\n")
     return "PRAGMA foreign_keys = OFF;\n" + "".join(lines) + "PRAGMA foreign_keys = ON;\n"
@@ -253,7 +270,7 @@ def _live(server: Server) -> None:
     pulls = do("POST", f"/workouts/{free['id']}/exercises", {"exercise_id": 13})
     path = f"/workouts/{free['id']}/exercises/{pulls['id']}/sets"
     do("POST", path, {"reps": 5, "is_warmup": True})
-    do("POST", path, {"reps": 9, "rpe": 8.5, "client_uuid": "aaaaaaaa-0000-4000-8000-000000000001"})
+    do("POST", path, {"reps": 9, "rpe": 8.5, "client_uuid": SAMPLE_UUID})
     do("POST", path, {"reps": 7, "weight": 25})
     do("POST", f"/workouts/{free['id']}/finish")
     do(
@@ -484,9 +501,9 @@ def _parts() -> dict[str, list[tuple]]:
         "workout: starting and sets": [
             ("POST", "/workouts/10/exercises/19/sets", {"reps": 3, "weight": 20, "done": False}),
             ("POST", "/workouts/10/exercises/19/sets",
-             {"reps": 8, "client_uuid": "bbbbbbbb-0000-4000-8000-000000000001"}),
+             {"reps": 8, "client_uuid": REPLAY_UUID}),
             ("POST", "/workouts/10/exercises/19/sets",
-             {"reps": 8, "client_uuid": "bbbbbbbb-0000-4000-8000-000000000001"}),
+             {"reps": 8, "client_uuid": REPLAY_UUID}),
             ("PATCH", "/workouts/10/exercises/19/sets/52", {"done": True, "reps": 7, "rpe": 9.5}),
             ("PATCH", "/workouts/10/exercises/19/sets/52", {"done": False}),
             ("PATCH", "/workouts/10/exercises/19/sets/52", {"weight": None}),
@@ -595,7 +612,7 @@ def make_requests(sample: str) -> list[dict]:
                     case["model"] = model
                 # A refused body is told in other words, so only that it is refused counts.
                 if answer.content and answer.status_code != 422:
-                    case["answer"] = answer.json()
+                    case["answer"] = answer.json(object_hook=_recorded)
                 asked.append(case)
                 server.now += timedelta(minutes=1)
             after = {table: _rows(db, table) for table in _tables(db)}

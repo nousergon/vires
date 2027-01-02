@@ -154,6 +154,62 @@ def test_start_from_template_seeds_planned_sets(client):
     assert se["sets"][0]["completed_at"] is None  # not done yet
 
 
+def test_routine_and_planned_day_seed_distinct_set_uuids(client):
+    tpl = _lower_body_template(client)
+    routine = client.post("/app/api/workouts", json={"template_id": tpl["id"]}).json()
+    day = client.post(
+        "/app/api/plan/planned",
+        json={"scheduled_date": "2026-07-03", "template_id": tpl["id"]},
+    ).json()
+    planned = client.post(f"/app/api/plan/planned/{day['id']}/start").json()
+    uuids = [
+        entry["client_uuid"]
+        for ws in (routine, planned)
+        for se in ws["exercises"]
+        for entry in se["sets"]
+    ]
+    assert all(uuids)
+    assert len(set(uuids)) == len(uuids) == 6
+
+
+def test_late_patch_cannot_mark_a_reused_set_id_done(client):
+    tpl = _lower_body_template(client)
+    ws = client.post("/app/api/workouts", json={"template_id": tpl["id"]}).json()
+    se = ws["exercises"][0]
+    old = se["sets"][-1]
+    path = f"/app/api/workouts/{ws['id']}/exercises/{se['id']}/sets"
+    target = f"{path}/{old['id']}"
+    assert client.delete(target).status_code == 204
+    new = client.post(path, json={"done": False}).json()
+    assert new["id"] == old["id"]
+    assert new["client_uuid"] is None
+    late = {"client_uuid": old["client_uuid"], "done": True}
+    r = client.patch(target, json=late)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Set not found"
+    saved = client.get(f"/app/api/workouts/{ws['id']}").json()
+    assert saved["exercises"][0]["sets"][-1] == new
+    changed = client.patch(target, json={"client_uuid": None, "reps": 9}).json()
+    assert changed == {**new, "reps": 9}
+
+
+def test_patch_preserves_matching_or_omitted_set_uuid(client):
+    tpl = _lower_body_template(client)
+    ws = client.post("/app/api/workouts", json={"template_id": tpl["id"]}).json()
+    se = ws["exercises"][0]
+    entry = se["sets"][0]
+    path = f"/app/api/workouts/{ws['id']}/exercises/{se['id']}/sets/{entry['id']}"
+    for wrong in (None, se["sets"][1]["client_uuid"]):
+        assert client.patch(path, json={"client_uuid": wrong, "done": True}).status_code == 404
+    assert client.patch(path, json={"client_uuid": 7}).status_code == 422
+    body = {"client_uuid": entry["client_uuid"], "done": True}
+    done = client.patch(path, json=body).json()
+    assert done["completed_at"] is not None
+    assert done == {**entry, "completed_at": done["completed_at"]}
+    assert client.patch(path, json=body).json() == done
+    assert client.patch(path, json={"reps": 8}).json() == {**done, "reps": 8}
+
+
 def test_template_target_weight_seeds_set_weight(client):
     e1 = _ex_id(client, "bench press")
     tpl = client.post(

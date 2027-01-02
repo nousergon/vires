@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -389,6 +390,7 @@ def _seed_planned_sets(db: Session, ident: Identity, se: SessionExercise) -> Non
         db.add(
             SetEntry(
                 session_exercise_id=se.id,
+                client_uuid=str(uuid.uuid4()),
                 set_number=i + 1,
                 reps=None if timed else ((ghost.reps if ghost else None) or se.target_reps),
                 weight=last_weight if last_weight is not None else se.target_weight,
@@ -940,8 +942,10 @@ def update_set(
     if s is None or s.session_exercise_id != se.id:
         raise HTTPException(404, "Set not found")
     fields = body.model_dump(exclude_unset=True)
+    if fields.pop("client_uuid", s.client_uuid) != s.client_uuid:
+        raise HTTPException(404, "Set not found")
     done = fields.pop("done", None)
-    if done is not None:
+    if done is not None and done != (s.completed_at is not None):
         s.completed_at = _now() if done else None
     for field, value in fields.items():
         setattr(s, field, value)
