@@ -2,10 +2,13 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type CalendarEntry, type PendingAilmentCheckIn } from '../../lib/api'
 import { isoDate } from '../../lib/calendar'
+import { withWriteFailure } from '../../lib/writeFailure'
 import { EmptyState, Sheet } from '../ui'
 import { AilmentCheckInForm } from '../AilmentsPanel'
 import { CoachWorkoutSheet } from './CoachWorkoutSheet'
 import { PlannedCard } from './PlannedCard'
+
+const startAction = 'start that workout'
 
 // --------------------------------------------------------------------------- //
 export function DaySheet({
@@ -148,7 +151,7 @@ export function DaySheet({
             </button>
             <button
               className="shrink-0 text-slate-600 hover:text-red-400"
-              onClick={() => removeObjective(e)}
+              onClick={() => withWriteFailure('delete that objective', () => removeObjective(e))}
               disabled={busy}
               aria-label={`Delete ${e.objective_name ?? e.name}`}
             >
@@ -218,10 +221,10 @@ export function DaySheet({
             key={`p${e.id}`}
             e={e}
             busy={busy}
-            onStart={() => start(e.id)}
+            onStart={() => withWriteFailure(startAction, () => start(e.id))}
             onResume={() => e.session_id != null && onStarted(e.session_id)}
             onOpenSession={() => e.session_id != null && onOpenSession(e.session_id)}
-            onRemove={() => remove(e.id)}
+            onRemove={() => withWriteFailure('delete that workout', () => remove(e.id))}
           />
         ))}
 
@@ -268,7 +271,7 @@ export function DaySheet({
               {templates.map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => schedule(t.id)}
+                  onClick={() => withWriteFailure('schedule that workout', () => schedule(t.id))}
                   disabled={busy}
                   className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-40"
                 >
@@ -301,7 +304,7 @@ export function DaySheet({
               const id = checkInGate.plannedId
               setCheckInGate(null)
               onChanged()
-              void doStart(id)
+              void withWriteFailure(startAction, () => doStart(id))
             }}
           />
         )}
