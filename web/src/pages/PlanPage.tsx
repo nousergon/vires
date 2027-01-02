@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type CalendarEntry, type PlannedWorkout } from '../lib/api'
+import { withWriteFailure } from '../lib/writeFailure'
 import { Button, PageTitle, Spinner } from '../components/ui'
 import CoachSheet from '../components/CoachSheet'
 import CoachSummaryView from '../components/CoachSummaryView'
@@ -66,9 +67,11 @@ export default function PlanPage() {
   // and a merely-projected one both end up going through the same sheet.
   async function openActivityEntry(e: CalendarEntry) {
     if (e.virtual) {
-      const ws = await api.materializeOccurrence(e.id, e.date)
-      qc.invalidateQueries({ queryKey: ['calendar'] })
-      openActivity(ws.id, e.date)
+      await withWriteFailure('open that activity', async () => {
+        const ws = await api.materializeOccurrence(e.id, e.date)
+        qc.invalidateQueries({ queryKey: ['calendar'] })
+        openActivity(ws.id, e.date)
+      })
     } else {
       openActivity(e.id, e.date)
     }

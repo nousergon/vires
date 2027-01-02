@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api, type PendingAilmentCheckIn } from '../lib/api'
 import { isoDate } from '../lib/calendar'
-import { reportWriteFailure } from '../lib/writeFailure'
+import { reportWriteFailure, withWriteFailure } from '../lib/writeFailure'
 import { Button, Card, EmptyState, PageTitle, Sheet, Spinner } from '../components/ui'
 import ActivityForm from '../components/ActivityForm'
 import { AilmentCheckInForm } from '../components/AilmentsPanel'
@@ -38,10 +38,11 @@ function StartView({ onStarted }: { onStarted: (id: number) => void }) {
     queryKey: ['templates'],
     queryFn: api.listTemplates,
   })
+  const startAction = 'start a workout'
   const start = useMutation({
     mutationFn: (templateId: number | null) => api.startWorkout({ template_id: templateId }),
     onSuccess: (ws) => onStarted(ws.id),
-    onError: (e) => reportWriteFailure('start a workout', e),
+    onError: (e) => reportWriteFailure(startAction, e),
   })
   const [activityOpen, setActivityOpen] = useState(false)
   // Same-day ailment check-in gate — mirrors PlanPage's planned-
@@ -52,12 +53,14 @@ function StartView({ onStarted }: { onStarted: (id: number) => void }) {
   } | null>(null)
 
   async function requestStart(templateId: number | null) {
-    const pending = await api.pendingAilmentCheckIns(isoDate(new Date()))
-    if (pending.length > 0) {
-      setCheckInGate({ pending, templateId })
-      return
-    }
-    start.mutate(templateId)
+    await withWriteFailure(startAction, async () => {
+      const pending = await api.pendingAilmentCheckIns(isoDate(new Date()))
+      if (pending.length > 0) {
+        setCheckInGate({ pending, templateId })
+        return
+      }
+      start.mutate(templateId)
+    })
   }
 
   return (
