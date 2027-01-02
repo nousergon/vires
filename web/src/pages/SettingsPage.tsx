@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Settings, type Weekday, type WeightUnit } from '../lib/api'
 import { authClient } from '../lib/authClient'
-import { emptyPhone } from '../lib/emptyPhone'
-import { listPending } from '../lib/setQueue'
+import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
 import { Button, Card, PageTitle } from '../components/ui'
@@ -123,34 +123,17 @@ export default function SettingsPage() {
 
 function Account() {
   const { me } = useAuth()
+  const nav = useNavigate()
   const logout = useMutation({
     mutationFn: async () => {
-      // Sets that cannot be read now may still be there, so it asks about them too.
-      const maybeWaiting = await listPending().then(
-        (sets) => sets.length > 0,
-        () => true,
-      )
-      if (
-        maybeWaiting &&
-        !window.confirm('Sets that were not sent are only on this phone. Signing out removes them.')
-      )
-        return
-      // Else someone goes back to the workout and logs a set that is removed without asking. The new page ends it.
-      document.body.inert = true
-      try {
-        // It throws or gives an error back. The session is still open then, so everything stays.
-        const answer = await authClient.signOut()
-        if (answer?.error) throw new Error('The sign-in service did not sign out')
-      } catch (e) {
-        document.body.inert = false
-        throw e
-      }
-      await emptyPhone()
-      // Loads the page anew: the token, React Query's data and requests under way go too.
-      window.location.replace('/app/login')
+      // Sign-out lives entirely on the shared nousergon-auth service since
+      // the phase-2 cutover retired the legacy vires_session
+      // cookie/endpoint; still clear the locally cached identity token so a
+      // stale one can't be reused before the next probe re-fetches it.
+      await authClient.signOut().catch(() => {})
+      clearIdentityToken()
     },
-    // Else it waits without a word while there is no connection.
-    networkMode: 'always',
+    onSuccess: () => nav('/login', { replace: true }),
   })
 
   if (!me) return null
@@ -170,11 +153,6 @@ function Account() {
       >
         Log out
       </Button>
-      {logout.isError && (
-        <p role="alert" className="text-sm text-red-400">
-          You are still signed in. Check the connection and try again.
-        </p>
-      )}
     </Card>
   )
 }
