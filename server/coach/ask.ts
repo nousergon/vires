@@ -45,8 +45,7 @@ async function instructions(override: string | undefined) {
   throw unavailable();
 }
 
-function contextBlock(context: Context, date: Date) {
-  const today = date.toISOString().slice(0, 10);
+function contextBlock(context: Context, today: string) {
   const days = (day: string) => (Date.parse(day) - Date.parse(today)) / 86_400_000;
   const weeks = (day: string) => Math.max(0, Math.floor(days(day) / 7));
   function peak({ id, name, target_date, event_end_date, sport }: Context['timeline'][number]) {
@@ -97,7 +96,7 @@ function contextBlock(context: Context, date: Date) {
   return {
     today,
     planned_workouts: context.planned_workouts,
-    today_weekday: (date.getUTCDay() + 6) % 7,
+    today_weekday: (new Date(today).getUTCDay() + 6) % 7,
     weight_unit: context.weight_unit,
     preferred_weekdays: preferred_weekdays.length ? preferred_weekdays : undefined,
     templates: context.routines.map(({ exercises, ...routine }) => ({
@@ -166,7 +165,7 @@ export async function ask(
   askModel: AskModel,
   path: string | undefined,
   context: Context,
-  today: Date,
+  today: string,
   request: GenerateRequest | WorkoutRequest,
 ) {
   const single = 'date' in request;

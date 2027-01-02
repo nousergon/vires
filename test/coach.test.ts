@@ -13,12 +13,12 @@ import { sampleApp, sampleDatabase } from './sample.ts';
 
 const one = { user: 'one', tenant: 'one' };
 const two = { user: 'two', tenant: 'two' };
-const now = () => new Date('2028-05-10T09:00:00Z');
+const today = '2028-05-10';
 
 test('routines keep their order, targets and last working weights, including unfinished sessions', () => {
   const db = sampleDatabase();
   db.exec('UPDATE set_entries SET is_warmup = 1, weight = 50 WHERE id = 47');
-  const context = coachContext({ db, now })(one);
+  const context = coachContext(db)(one, today);
   const { weight_unit, routines } = PlanContext.parse(context);
   assert.equal(weight_unit, 'lb');
   assert.deepEqual(context.preferred_weekdays, ['monday', 'saturday']);
@@ -36,8 +36,8 @@ test('routines keep their order, targets and last working weights, including unf
 
 test('milestones do not displace the peak and retired limits and injuries stay out', () => {
   const db = sampleDatabase();
-  const read = coachContext({ db, now });
-  const context = read(one);
+  const read = coachContext(db);
+  const context = read(one, today);
   assert.equal(context.objective?.name, 'Invented Peak');
   assert.deepEqual(
     context.objective?.milestones.map((m) => m.name),
@@ -56,7 +56,7 @@ test('milestones do not displace the peak and retired limits and injuries stay o
     [['Stiff ankle', 4, [{ check_in_date: '2028-05-06', severity: 4, note: null }]]],
   );
   db.exec('UPDATE objectives SET is_primary = 1 WHERE id = 3');
-  assert.equal(read(one).objective?.name, 'Stay strong');
+  assert.equal(read(one, today).objective?.name, 'Stay strong');
 });
 
 test('neither identity nor another user’s private exercises, weights or plans reach the coach', () => {
@@ -66,14 +66,14 @@ test('neither identity nor another user’s private exercises, weights or plans 
     INSERT INTO session_exercises (id, session_id, exercise_id, order_index) VALUES (20, 11, 1, 0);
     INSERT INTO set_entries (session_exercise_id, set_number, weight, is_warmup, created_at)
       VALUES (20, 1, 999, 0, '2028-05-09')`);
-  const read = coachContext({ db, now });
-  const first = read(one);
+  const read = coachContext(db);
+  const first = read(one, today);
   assert.deepEqual(
     first.exercises.map((e) => e.name),
     ['ZQ Sled Drag'],
   );
   assert.doesNotMatch(JSON.stringify(first), /\b(one|two)\b|@|user_id|tenant_id|private-token|999/i);
-  const second = read(two);
+  const second = read(two, today);
   assert.equal(second.routines[0]?.exercises[0]?.last_weight, 999);
   assert.equal(second.weight_unit, 'kg');
   assert.deepEqual(
@@ -83,17 +83,17 @@ test('neither identity nor another user’s private exercises, weights or plans 
   assert.equal(second.objective?.name, 'Goal of two');
   for (const rows of [second.constraints, second.ailments, second.events, second.recent_activities])
     assert.deepEqual(rows, []);
-  assert.deepEqual(read(one), first);
+  assert.deepEqual(read(one, today), first);
 });
 
 test('a worsening ankle flags primary and secondary leg work, then blocks it without blocking plank', () => {
   const db = sampleDatabase();
   db.exec(`UPDATE objectives SET demands_profile = '{"search_terms":["squat","walk","plank","squat"]}' WHERE id = 1`);
-  const read = coachContext({ db, now });
-  assert.equal(read(one).exercises[0]?.gate, null);
+  const read = coachContext(db);
+  assert.equal(read(one, today).exercises[0]?.gate, null);
   db.exec(`INSERT INTO ailment_check_ins VALUES (4, 2, '2028-05-09', 5, NULL, '2028-05-09')`);
   assert.deepEqual(
-    read(one).exercises.map((e) => [e.name, e.gate]),
+    read(one, today).exercises.map((e) => [e.name, e.gate]),
     [
       ['Barbell Squat', 'warn'],
       ['Barbell Full Squat', 'warn'],
@@ -102,7 +102,7 @@ test('a worsening ankle flags primary and secondary leg work, then blocks it wit
     ],
   );
   db.exec('UPDATE ailment_check_ins SET severity = 8 WHERE id = 4');
-  const blocked = read(one);
+  const blocked = read(one, today);
   assert.deepEqual(
     blocked.exercises.map((e) => e.name),
     ['Plank'],
@@ -112,11 +112,11 @@ test('a worsening ankle flags primary and secondary leg work, then blocks it wit
     ['block', 'block', null],
   );
   db.exec("UPDATE ailment_episodes SET label = 'Elbow' WHERE id = 2");
-  assert.equal(read(one).exercises[0]?.gate, null);
+  assert.equal(read(one, today).exercises[0]?.gate, null);
 });
 
 test('old check-ins leave the trend without erasing the latest severity or extending a finished peak', () => {
-  const context = coachContext({ db: sampleDatabase(), now: () => new Date('2028-06-20') })(one);
+  const context = coachContext(sampleDatabase())(one, '2028-06-20');
   assert.equal(context.objective?.name, 'Stay strong');
   assert.equal(context.ailments[0]?.latest_severity, 4);
   assert.deepEqual(context.ailments[0]?.check_ins, []);
@@ -124,7 +124,7 @@ test('old check-ins leave the trend without erasing the latest severity or exten
 
 test('planned weekly and multi-day events never count as recent completed load', () => {
   const db = sampleDatabase();
-  const context = coachContext({ db, now })(one);
+  const context = coachContext(db)(one, today);
   assert.deepEqual(context.recent_activities, []);
   assert.deepEqual(
     context.events.slice(0, 3).map((e) => [e.name, e.occurrence_date, e.occurrence_end_date]),
@@ -134,7 +134,7 @@ test('planned weekly and multi-day events never count as recent completed load',
       ['Hut trip', '2028-05-26', '2028-05-28'],
     ],
   );
-  const earlier = coachContext({ db, now: () => new Date('2028-05-05') })(one);
+  const earlier = coachContext(db)(one, '2028-05-05');
   assert.deepEqual(
     earlier.recent_activities.map((a) => [a.name, a.duration_min, a.metabolic_cost_kj]),
     [['Invented Ridge', 240, 7708.4]],
@@ -144,24 +144,24 @@ test('planned weekly and multi-day events never count as recent completed load',
 test('first use gets default preferences without creating settings or accepting a mismatched tenant', () => {
   const db = sampleDatabase();
   db.exec("DELETE FROM user_settings WHERE user_id = 'two'");
-  const read = coachContext({ db, now });
-  const context = read(two);
+  const read = coachContext(db);
+  const context = read(two, today);
   assert.equal(context.weight_unit, 'lb');
   assert.deepEqual(context.preferred_weekdays, []);
   assert.equal(db.prepare("SELECT 1 FROM user_settings WHERE user_id = 'two'").get(), undefined);
-  assert.throws(() => read({ user: 'two', tenant: 'one' }), /Missing coach settings/);
+  assert.throws(() => read({ user: 'two', tenant: 'one' }, today), /Missing coach settings/);
 });
 
 test('malformed muscle data cannot silently bypass an injury warning', () => {
   const db = sampleDatabase();
   db.exec("UPDATE exercises SET secondary_muscles = 'invalid' WHERE id = 1");
-  assert.throws(() => coachContext({ db, now })(one), { message: 'Invalid JSON in database' });
+  assert.throws(() => coachContext(db)(one, today), { message: 'Invalid JSON in database' });
 });
 
 test('an activity cannot expose a goal belonging to another user', () => {
   const db = sampleDatabase();
   db.exec('UPDATE activity_details SET objective_id = 5 WHERE session_id = 9');
-  assert.throws(() => coachContext({ db, now })(one), { message: 'Unknown activity objective' });
+  assert.throws(() => coachContext(db)(one, today), { message: 'Unknown activity objective' });
 });
 
 for (const [failure, change] of [
@@ -172,7 +172,7 @@ for (const [failure, change] of [
   test(`${failure} cannot silently remove a training limit`, () => {
     const db = sampleDatabase();
     db.exec(change);
-    assert.throws(() => coachContext({ db, now })(one), ZodError);
+    assert.throws(() => coachContext(db)(one, today), ZodError);
   });
 }
 
@@ -180,6 +180,40 @@ const generate = '/app/api/coach/generate';
 const post = { method: 'POST', body: JSON.stringify({ message: 'Make a plan' }) };
 const phase = { start_date: '2028-05-15', duration_weeks: 1, schedule: [{ template_id: 1, weekday: 'monday' }] };
 const plan = { name: 'Training', phases: [phase] };
+
+const evening = () => new Date('2028-05-11T02:00:00Z');
+const headers = { 'X-Time-Zone': 'America/Los_Angeles' };
+
+test('the coach believes it is tomorrow', async () => {
+  const contexts: unknown[] = [];
+  const ask = sampleApp({
+    now: evening,
+    askModel: async (messages) => {
+      contexts.push(JSON.parse(messages[1]?.content.split('\n')[1] ?? ''));
+      return plan;
+    },
+  });
+  assert.equal((await ask(generate, { ...post, headers })).status, 200);
+  assert.equal((await ask(generate, post)).status, 200);
+  assert.partialDeepStrictEqual(contexts[0], { today, today_weekday: 2 });
+  assert.partialDeepStrictEqual(contexts[1], { today: '2028-05-11', today_weekday: 3 });
+});
+
+test('a revision counts and saves this evening’s workout with a UTC timestamp', async () => {
+  const db = sampleDatabase();
+  const spec = { name: plan.name, start_date: today, duration_weeks: 1, schedule: [{ template_id: 1, weekday: 2 }] };
+  const ask = sampleApp({ db, now: evening, askModel: async () => spec });
+  const path = '/app/api/coach/programs/1';
+  const preview = await ask(`${path}/modify`, { ...post, headers });
+  assert.partialDeepStrictEqual(await preview.json(), { future_count: 1 });
+  const saved = await ask(path, { method: 'PUT', headers, body: JSON.stringify({ spec }) });
+  assert.equal(saved.status, 200);
+  const workout = db
+    .prepare("SELECT scheduled_date, created_at FROM planned_workouts WHERE program_id = 1 AND status = 'planned'")
+    .get();
+  assert.equal(workout?.scheduled_date, today);
+  assert.equal(workout?.created_at, '2028-05-11 02:00:00.000000');
+});
 
 test('the recorded flat answer gives the same workouts and plan without saving', async () => {
   const { parts } = JSON.parse(readFileSync('test/answers/requests.json', 'utf8'));
@@ -313,10 +347,10 @@ test('malformed UTF-8 in private instructions stops the call before context leav
   t.after(() => rmSync(folder, { recursive: true }));
   const path = join(folder, 'coach.txt');
   writeFileSync(path, new Uint8Array([0xff]));
-  const context = coachContext({ db: sampleDatabase(), now })(one);
+  const context = coachContext(sampleDatabase())(one, today);
   let calls = 0;
   await assert.rejects(
-    ask(async () => ++calls, path, context, now(), { message: 'Make a plan' }),
+    ask(async () => ++calls, path, context, today, { message: 'Make a plan' }),
     { status: 503 },
   );
   assert.equal(calls, 0);
