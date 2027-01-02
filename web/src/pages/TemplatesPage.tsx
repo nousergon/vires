@@ -7,7 +7,7 @@ import {
   type Template,
   type TemplateExerciseInput,
 } from '../lib/api'
-import { Button, Card, EmptyState, PageTitle, Sheet, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadFailed, PageTitle, Sheet, Spinner } from '../components/ui'
 import ExercisePicker from '../components/ExercisePicker'
 import { useSettings } from '../lib/useSettings'
 import { reportWriteFailure } from '../lib/writeFailure'
@@ -19,8 +19,9 @@ interface DraftRow extends TemplateExerciseInput {
 
 export default function TemplatesPage() {
   const qc = useQueryClient()
-  const { data: templates = [], isLoading } = useQuery({
+  const { data: templates, isLoading, refetch } = useQuery({
     queryKey: ['templates'],
+    networkMode: 'offlineFirst',
     queryFn: api.listTemplates,
   })
   const [editing, setEditing] = useState<Template | 'new' | null>(null)
@@ -54,6 +55,8 @@ export default function TemplatesPage() {
 
       {isLoading ? (
         <Spinner />
+      ) : !templates ? (
+        <LoadFailed onRetry={refetch} />
       ) : templates.length === 0 ? (
         <EmptyState title="No routines yet" hint="Create a reusable workout template." />
       ) : (
