@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Objective } from '../lib/api'
+import { withWriteFailure } from '../lib/writeFailure'
 import ConstraintsPanel from './ConstraintsPanel'
 import { Button, Sheet, Spinner } from './ui'
 
@@ -280,7 +281,7 @@ function MilestonesEditor({
   async function remove(id: number) {
     setBusy(true)
     try {
-      await api.deleteObjective(id)
+      if (!(await withWriteFailure('delete that milestone', () => api.deleteObjective(id)))) return
       onChanged()
     } finally {
       setBusy(false)
