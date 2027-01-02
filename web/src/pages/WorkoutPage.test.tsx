@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import {
   renderWithProviders,
@@ -194,6 +195,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
 
   it('a set or a value that is changed without a connection is lost, or the workout finishes without it', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    onlineManager.setOnline(false)
     const sets = [makeSet(), makeSet({ id: 1001, set_number: 2 })]
     const load = vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [makeSessionExercise({ sets })] }))
     const upd = vi.spyOn(api, 'updateSet').mockRejectedValue(new Error('Failed to fetch'))
@@ -222,6 +224,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Failed to fetch')))
     expect(finish).not.toHaveBeenCalled()
     expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
+    onlineManager.setOnline(true)
     upd.mockResolvedValue(makeSet())
     fireEvent.click(screen.getByText('Skip', { selector: '.pt-1 button' }))
     await waitFor(() => expect(finish).toHaveBeenCalled())

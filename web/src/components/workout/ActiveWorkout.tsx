@@ -136,6 +136,8 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
       await sendChangesOf(id)
       return api.finishWorkout(id, ratings)
     },
+    // Else it waits without a word while there is no connection, and finishes by itself later.
+    networkMode: 'always',
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['workouts'] })
       qc.invalidateQueries({ queryKey: WAITING_SETS })

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { changeSetOfflineFirst, drainQueue, loadWorkout, logSetOfflineFirst, sendChangesOf } from './setSync'
-import { listPending, type PendingSet, type QueueBackend } from './setQueue'
+import { listPending, removeEntry, type PendingSet, type QueueBackend } from './setQueue'
 import { api } from './api'
 import { makeSession, makeSessionExercise, makeSet, memBackend } from '../test/utils'
 
@@ -169,9 +169,26 @@ describe('changing a set without a connection', () => {
     const second = drainQueue(backend)
     upd.mockResolvedValue(makeSet())
     answer()
-    expect(await first).toEqual({ sent: 1, waiting: 1 })
-    expect(await second).toEqual({ sent: 1, waiting: 0 })
+    expect(await first).toEqual({ sent: 2, waiting: 0 })
+    expect(await second).toEqual({ sent: 0, waiting: 0 })
     expect(sent(upd)).toEqual([{ done: true }, { done: false }])
+  })
+
+  it('a change that the person removed is sent, because the sending had begun', async () => {
+    await change({ done: true })
+    await changeSetOfflineFirst(10, 100, { id: 1001, client_uuid: 'other' }, { done: true }, backend)
+    const upd = vi.spyOn(api, 'updateSet').mockImplementation(async () => {
+      for (const entry of await listPending(backend)) await removeEntry(entry, backend)
+      return makeSet()
+    })
+    expect(await drainQueue(backend)).toEqual({ sent: 1, waiting: 0 })
+    expect(upd).toHaveBeenCalledOnce()
+  })
+
+  it('a value that the server never takes holds up every later change of its set', async () => {
+    await expect(change({ reps: 5.5 })).rejects.toThrow('whole numbers')
+    await expect(change({ duration_seconds: 30.5 })).rejects.toThrow('whole numbers')
+    expect(await count(backend)).toBe(0)
   })
 
   it('a phone that is full says "done" for nothing, or sends past the queue', async () => {

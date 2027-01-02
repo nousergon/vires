@@ -5,7 +5,7 @@
 // changeSetOfflineFirst() stores new values of a set that the server has. drainQueue() sends them, after the sets.
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
-import type { SetUpdate } from '../../../shared/workout'
+import { SetUpdate } from '../../../shared/workout'
 import { api, type SetEntry, type WorkoutSession } from './api'
 import {
   enqueue, enqueueChange, isChange, listPending, remove, removeEntry,
@@ -97,6 +97,29 @@ async function send(entry: Pending, backend?: QueueBackend): Promise<void> {
   await removeEntry(entry, backend)
 }
 
+/** Sends what `wanted` picks, each once: the sets, then the changes, the oldest first. `failed` says whether to go on. */
+async function sendEach(
+  wanted: (entry: Pending) => boolean,
+  failed: (error: unknown) => boolean,
+  backend?: QueueBackend,
+): Promise<number> {
+  const tried = new Set<string>()
+  const id = (entry: Pending) => (isChange(entry) ? entry.version : entry.clientUuid)
+  for (let sent = 0; ; ) {
+    // Read again each time: meanwhile one can be added, changed or removed.
+    const left = (await listPending(backend)).filter((entry) => wanted(entry) && !tried.has(id(entry)))
+    const next = left.find((entry) => !isChange(entry)) ?? left[0]
+    if (!next) return sent
+    tried.add(id(next))
+    try {
+      await send(next, backend)
+      sent++
+    } catch (error) {
+      if (!failed(error)) return sent
+    }
+  }
+}
+
 export const waitingChanges = async (backend?: QueueBackend) => (await listPending(backend)).filter(isChange)
 
 /** Stores new values of a set on the phone. drainQueue() sends them, and nothing else does. Throws when it can't store them. */
@@ -110,6 +133,8 @@ export async function changeSetOfflineFirst(
   // A value that is left out must not take the place of one that waits.
   const given = Object.entries(fields).filter(([, value]) => value !== undefined)
   if (given.length === 0) return
+  // The server would refuse it each time, and with it every later change of this set.
+  if (!SetUpdate.safeParse(fields).success) throw new Error('reps and seconds are whole numbers.')
   const change: PendingChange = {
     clientUuid: `change-${set.client_uuid ?? set.id}`,
     sessionId,
@@ -128,11 +153,11 @@ const PATIENCE_MS = 5000
 
 /** Sends the waiting changes of one workout. Throws when one of them isn't on the server after 5 seconds. */
 export async function sendChangesOf(sessionId: number, backend?: QueueBackend): Promise<void> {
-  const next = async () => (await waitingChanges(backend)).find((one) => one.sessionId === sessionId)
-  const sending = inTurn(async () => {
-    // Read again each time: a set can be checked off while another one is sent.
-    for (let change = await next(); change; change = await next()) await send(change, backend)
-  })
+  const sending = inTurn(() =>
+    sendEach((entry) => isChange(entry) && entry.sessionId === sessionId, (error) => {
+      throw error
+    }, backend),
+  )
   let timer: ReturnType<typeof setTimeout> | undefined
   // This ends the waiting, not the request. Ending that wouldn't take back what the server got.
   const late = new Promise<never>((_, reject) => {
@@ -167,22 +192,12 @@ export async function loadWorkout(id: number, backend?: QueueBackend): Promise<W
   return withChanges(withChanges(workout, before), await waitingChanges(backend))
 }
 
-/** Sends everything that waits once: the sets, then the changes, the oldest first. What the server doesn't take stays. */
+/** Sends everything that waits. What the server doesn't take stays. */
 export function drainQueue(backend?: QueueBackend): Promise<{ sent: number; waiting: number }> {
   return inTurn(async () => {
-    const all = await listPending(backend)
-    // Asking for a sign-in token now would fail, and hold up the next one when the connection is back.
-    if (!online()) return { sent: 0, waiting: all.length }
-    let sent = 0
-    for (const entry of all.sort((a, b) => Number(isChange(a)) - Number(isChange(b)))) {
-      try {
-        await send(entry, backend)
-        sent++
-      } catch (error) {
-        // WaitingSets.tsx shows it. Where `fetch` got no answer, the others would only wait for theirs.
-        if (error instanceof TypeError) break
-      }
-    }
+    // Asking for a sign-in token without a connection would fail, and hold up the next one when it is back.
+    // WaitingSets.tsx shows a failure. Where `fetch` got no answer, the others would only wait for theirs.
+    const sent = online() ? await sendEach(() => true, (error) => !(error instanceof TypeError), backend) : 0
     return { sent, waiting: (await listPending(backend)).length }
   })
 }
