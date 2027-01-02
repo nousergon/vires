@@ -85,15 +85,18 @@ for (const name of BUILT) {
   });
 }
 
+// The Python version gives the sets of a started workout no identity. Those in requests.json are invented.
+const INVENTED = /^(a{8}|b{8})-/;
+
 // Python can return a flat spec in a preview or a stored program.
 function normalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalize);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      key,
-      key === 'spec' && item !== null ? Plan.parse(item) : normalize(item),
-    ]),
+    Object.entries(value).map(([key, item]) => {
+      if (key === 'client_uuid') return [key, INVENTED.test(String(item)) ? item : null];
+      return [key, key === 'spec' && item !== null ? Plan.parse(item) : normalize(item)];
+    }),
   );
 }
 

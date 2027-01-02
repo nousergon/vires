@@ -38,11 +38,14 @@ export const SetUpdate = z.object({
   duration_seconds: Integer.nullish(),
   is_warmup: Flag.optional(),
   done: Flag.nullish(),
+  /** The set that the change is for. It is only compared, never saved. */
+  client_uuid: z.string().nullish(),
 });
 export type SetUpdate = z.infer<typeof SetUpdate>;
 export const SetIn = SetUpdate.extend({
   set_number: Integer.nullish(),
   done: Flag.optional(),
+  /** The new set's identity. Sending it again adds no second set. */
   client_uuid: z.string().nullish(),
 });
 export type SetIn = z.infer<typeof SetIn>;
