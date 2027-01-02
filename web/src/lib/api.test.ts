@@ -160,12 +160,7 @@ describe('every endpoint resolves through req', () => {
       api.feedUrl(),
       api.rotateFeedUrl(),
       api.coachModifyProgram(1, 'shift it'),
-      api.pushPublicKey(),
-      api.pushSubscribe({ endpoint: 'e', keys: { p256dh: 'p', auth: 'a' } }),
-      api.pushUnsubscribe('e'),
-      api.pushSchedule('t1', 60, 'Rest over'),
-      api.pushCancel('t1'),
     ])
-    expect(f).toHaveBeenCalledTimes(37)
+    expect(f).toHaveBeenCalledTimes(32)
   })
 })

@@ -39,7 +39,7 @@ export default defineConfig({
       // floors. Ratchet — raise as component coverage grows. Raised
       // 2026-09-10 against a measured 71.27% stmts / 67.28% branches /
       // 65.35% functions / 73.36% lines; the remainder is browser-API glue jsdom can't exercise —
-      // push/recorder/wakeLock — plus the App shell.
+      // recorder/wakeLock — plus the App shell.
       thresholds: {
         statements: 70,
         branches: 65,

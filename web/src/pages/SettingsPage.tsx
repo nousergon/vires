@@ -6,8 +6,6 @@ import { authClient } from '../lib/authClient'
 import { clearIdentityToken } from '../lib/identityToken'
 import { useSettings } from '../lib/useSettings'
 import { useAuth } from '../lib/useAuth'
-import { requestNotificationPermission } from '../lib/timer'
-import { ensurePushSubscription, disablePush } from '../lib/push'
 import { Button, Card, PageTitle } from '../components/ui'
 
 export default function SettingsPage() {
@@ -102,20 +100,6 @@ export default function SettingsPage() {
           hint="Android only — iOS has no web vibration"
           on={draft.timer_vibration}
           onChange={(v) => set('timer_vibration', v)}
-        />
-        <Toggle
-          label="Notification"
-          hint="Locked-screen alerts (install to home screen on iOS)"
-          on={draft.timer_notification}
-          onChange={async (v) => {
-            if (v) {
-              if (!(await requestNotificationPermission())) return // blocked → stay off
-              void ensurePushSubscription() // best-effort; falls back to foreground if unconfigured
-            } else {
-              void disablePush()
-            }
-            set('timer_notification', v)
-          }}
         />
         <Toggle
           label="Keep screen awake during timers"

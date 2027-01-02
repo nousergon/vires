@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -13,7 +13,6 @@ import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-ki
 import { api, type WorkoutSession } from '../../lib/api'
 import { useCountdown, fmtClock, fireTimerAlert } from '../../lib/timer'
 import { useWakeLock } from '../../lib/wakeLock'
-import { schedulePush, cancelPush } from '../../lib/push'
 import { reportWriteFailure, withWriteFailure } from '../../lib/writeFailure'
 import { useSettings } from '../../lib/useSettings'
 import { useTagSuggestions } from '../../lib/useTagSuggestions'
@@ -56,29 +55,6 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
   // Keep the screen awake while a timer runs so the end alert reliably fires.
   useWakeLock(timer.running && settings.timer_keep_awake)
 
-  // The running timer (for the locked-screen push fallback). When the app is
-  // backgrounded mid-timer we schedule a server push for the remaining time; on
-  // return to the foreground (or when the timer ends/stops) we cancel it, so the
-  // push only ever fires when the in-app beep can't.
-  const activeTimer = useRef<{ id: string; endAt: number; title: string } | null>(null)
-
-  useEffect(() => {
-    function onVisibility() {
-      const at = activeTimer.current
-      if (!at) return
-      if (document.visibilityState === 'hidden') {
-        if (settings.timer_notification) {
-          const remaining = (at.endAt - Date.now()) / 1000
-          if (remaining > 0) schedulePush(at.id, remaining, at.title)
-        }
-      } else {
-        cancelPush(at.id)
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [settings.timer_notification])
-
   const { data: ws, isLoading, error, refetch, isRefetching } = useQuery({
     queryKey: ['workout', id],
     queryFn: () => api.getWorkout(id),
@@ -94,32 +70,18 @@ export default function ActiveWorkout({ id, onClear }: { id: number; onClear: ()
   }, [missing, onClear])
   const invalidate = () => qc.invalidateQueries({ queryKey: ['workout', id] })
 
-  function clearActiveTimer() {
-    const at = activeTimer.current
-    if (at) cancelPush(at.id)
-    activeTimer.current = null
-  }
-
   const runTimer: RunTimer = (kind, seId, setId, secs, onFinish) => {
     setTimerCtx({ seId, setId, kind })
-    const title = kind === 'hold' ? 'Hold complete' : 'Rest over'
-    activeTimer.current = {
-      id: `${id}-${seId}-${Date.now()}`,
-      endAt: Date.now() + secs * 1000,
-      title,
-    }
     timer.start(
       secs,
       () => {
-        clearActiveTimer()
         setTimerCtx(null)
         onFinish?.()
       },
-      title,
+      kind === 'hold' ? 'Hold complete' : 'Rest over',
     )
   }
   const stopTimer = () => {
-    clearActiveTimer()
     timer.stop()
     setTimerCtx(null)
   }
