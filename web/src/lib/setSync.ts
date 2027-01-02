@@ -6,11 +6,12 @@
 // Only the page sends (components/WaitingSets.tsx): the service worker has no sign-in token.
 
 import { SetUpdate } from '../../../shared/workout'
-import { api, type SetEntry, type WorkoutSession } from './api'
+import { ApiError, api, FetchError, type SetEntry, type WorkoutSession } from './api'
 import {
   enqueue, enqueueChange, isChange, listPending, remove, removeEntry,
   type Pending, type PendingChange, type PendingSet, type QueueBackend,
 } from './setQueue'
+import { PhoneError } from './writeFailure'
 
 export interface LogSetBody {
   reps?: number | null
@@ -77,7 +78,7 @@ export async function logSetOfflineFirst(
       // It waits.
     }
   }
-  if (!stored) throw new Error("there is no connection, and this phone can't store it.")
+  if (!stored) throw new PhoneError("There is no connection, and this phone can't store it.")
   return { queued: true }
 }
 
@@ -91,7 +92,7 @@ async function send(entry: Pending, backend?: QueueBackend): Promise<void> {
       await api.updateSet(entry.sessionId, entry.seId, entry.setId, entry.fields)
     } catch (error) {
       // The set was deleted, so nothing is left to change. A workout that isn't found can be another person's: that stays.
-      if (!/^404: (Set|Exercise) not/.test(String((error as Error).message))) throw error
+      if (!(error instanceof ApiError && error.status === 404 && /^(Set|Exercise) not/.test(String(error.detail)))) throw error
     }
   } else await api.logSet(entry.sessionId, entry.seId, entry.body)
   await removeEntry(entry, backend)
@@ -134,7 +135,7 @@ export async function changeSetOfflineFirst(
   const given = Object.entries(fields).filter(([, value]) => value !== undefined)
   if (given.length === 0) return
   // The server would refuse it each time, and with it every later change of this set.
-  if (!SetUpdate.safeParse(fields).success) throw new Error('reps and seconds are whole numbers.')
+  if (!SetUpdate.safeParse(fields).success) throw new PhoneError('Reps and seconds are whole numbers.')
   const change: PendingChange = {
     clientUuid: `change-${set.client_uuid ?? set.id}`,
     sessionId,
@@ -145,7 +146,7 @@ export async function changeSetOfflineFirst(
     enqueuedAt: Date.now(),
   }
   await enqueueChange(change, backend).catch(() => {
-    throw new Error("this phone can't store it.")
+    throw new PhoneError("This phone can't store it.")
   })
 }
 
@@ -161,7 +162,7 @@ export async function sendChangesOf(sessionId: number, backend?: QueueBackend): 
   let timer: ReturnType<typeof setTimeout> | undefined
   // This ends the waiting, not the request. Ending that wouldn't take back what the server got.
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("the server doesn't answer.")), PATIENCE_MS)
+    timer = setTimeout(() => reject(new PhoneError("Vires doesn't answer.")), PATIENCE_MS)
   })
   await Promise.race([sending, late]).finally(() => clearTimeout(timer))
 }
@@ -197,7 +198,7 @@ export function drainQueue(backend?: QueueBackend): Promise<{ sent: number; wait
   return inTurn(async () => {
     // Asking for a sign-in token without a connection would fail, and hold up the next one when it is back.
     // WaitingSets.tsx shows a failure. Where `fetch` got no answer, the others would only wait for theirs.
-    const sent = online() ? await sendEach(() => true, (error) => !(error instanceof TypeError), backend) : 0
+    const sent = online() ? await sendEach(() => true, (error) => !(error instanceof FetchError), backend) : 0
     return { sent, waiting: (await listPending(backend)).length }
   })
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { changeSetOfflineFirst, drainQueue, loadWorkout, logSetOfflineFirst, sendChangesOf } from './setSync'
 import { listPending, removeEntry, type PendingSet, type QueueBackend } from './setQueue'
-import { api } from './api'
+import { ApiError, api, FetchError } from './api'
 import { makeSession, makeSessionExercise, makeSet, memBackend } from '../test/utils'
 
 function setOnline(v: boolean) {
@@ -123,7 +123,7 @@ describe('sending the sets that wait', () => {
   it('each set waits minutes for a connection that one of them already found dead', async () => {
     await waitingSet()
     await waitingSet()
-    const logSet = vi.spyOn(api, 'logSet').mockRejectedValue(new TypeError('Failed to fetch'))
+    const logSet = vi.spyOn(api, 'logSet').mockRejectedValue(new FetchError('Failed to fetch'))
     expect(await drainQueue(backend)).toEqual({ sent: 0, waiting: 2 })
     expect(logSet).toHaveBeenCalledOnce()
   })
@@ -216,14 +216,14 @@ describe('changing a set without a connection', () => {
   it('the plan adapts to sets that were never sent, or a deleted set blocks it for good', async () => {
     await change({ done: true })
     const upd = vi.spyOn(api, 'updateSet')
-    for (const message of ['503: Down', '404: Workout not found']) {
-      upd.mockRejectedValueOnce(new Error(message))
-      await expect(sendChangesOf(10, backend)).rejects.toThrow(message)
+    for (const error of [new ApiError(503, 'Down'), new ApiError(404, 'Workout not found')]) {
+      upd.mockRejectedValueOnce(error)
+      await expect(sendChangesOf(10, backend)).rejects.toBe(error)
       expect(await count(backend)).toBe(1)
     }
     await sendChangesOf(11, backend)
     expect(upd).toHaveBeenCalledTimes(2)
-    upd.mockRejectedValueOnce(new Error('404: Set not found'))
+    upd.mockRejectedValueOnce(new ApiError(404, 'Set not found'))
     await sendChangesOf(10, backend)
     expect(await count(backend)).toBe(0)
   })
@@ -270,7 +270,7 @@ describe('changing a set without a connection', () => {
     vi.spyOn(api, 'getWorkout').mockResolvedValue(workoutWith(next))
     expect((await loadWorkout(10, backend)).exercises[0].sets[0].completed_at).toBeNull()
     await changeSetOfflineFirst(10, 100, next, { weight: 145 }, backend)
-    const upd = vi.spyOn(api, 'updateSet').mockRejectedValueOnce(new Error('404: Set not found')).mockResolvedValue(makeSet())
+    const upd = vi.spyOn(api, 'updateSet').mockRejectedValueOnce(new ApiError(404, 'Set not found')).mockResolvedValue(makeSet())
     expect(await drainQueue(backend)).toEqual({ sent: 2, waiting: 0 })
     expect(upd.mock.calls.map((call) => call[3])).toEqual([
       { done: true, client_uuid: 'mine' },

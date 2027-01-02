@@ -15,7 +15,7 @@ import {
 import WorkoutPage, { ACTIVE_KEY } from './WorkoutPage'
 import { reorderedIds } from '../components/workout/ActiveWorkout'
 import WaitingSets from '../components/WaitingSets'
-import { api } from '../lib/api'
+import { api, FetchError } from '../lib/api'
 import { idbBackend } from '../lib/setQueue'
 
 // As in the app: `WaitingSets` sends what the page stores.
@@ -198,7 +198,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     onlineManager.setOnline(false)
     const sets = [makeSet(), makeSet({ id: 1001, set_number: 2 })]
     const load = vi.spyOn(api, 'getWorkout').mockResolvedValue(makeSession({ exercises: [makeSessionExercise({ sets })] }))
-    const upd = vi.spyOn(api, 'updateSet').mockRejectedValue(new Error('Failed to fetch'))
+    const upd = vi.spyOn(api, 'updateSet').mockRejectedValue(new FetchError('Failed to fetch'))
     const finish = vi.spyOn(api, 'finishWorkout').mockResolvedValue(makeSession())
     const alert = vi.spyOn(window, 'alert').mockReturnValue()
     const first = renderWithProviders(<Page />)
@@ -221,7 +221,7 @@ describe('WorkoutPage — ActiveWorkout', () => {
     load.mockRejectedValue(new Error('Failed to fetch'))
     fireEvent.click(screen.getByText('Finish'))
     fireEvent.click(await screen.findByText('Skip', { selector: '.pt-1 button' }))
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Failed to fetch')))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('There is no connection')))
     expect(finish).not.toHaveBeenCalled()
     expect(screen.getAllByTitle('Mark done')[0]).toHaveClass('bg-emerald-500')
     onlineManager.setOnline(true)
@@ -622,7 +622,7 @@ describe('WorkoutPage — a failed write is never silent', () => {
     fireEvent.click(await screen.findByTitle('Mark done'))
 
     await waitFor(() =>
-      expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('log that set')),
+      expect(window.alert).toHaveBeenCalledWith(expect.stringContaining("Couldn't log that set: This phone can't store it.")),
     )
     // The rest countdown must NOT have started: a set that did not log must
     // not start a rest timer or otherwise claim it was recorded. The countdown

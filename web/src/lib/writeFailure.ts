@@ -1,3 +1,8 @@
+import { ApiError, FetchError } from './api'
+
+/** A failure on the phone itself, in words that the person may read. */
+export class PhoneError extends Error {}
+
 // One place where a failed write becomes visible to the user.
 //
 // Every mutating call in this app went through an un-awaited, un-caught
@@ -17,12 +22,25 @@
 // cannot itself be missed mid-set. Upgrading to a non-blocking toast is a
 // single-call-site change from here, which is the reason this helper exists at
 // all rather than an `alert` inlined at each of the twelve write sites.
+function failureReason(err: unknown): string {
+  if (err instanceof PhoneError) return err.message
+  if (err instanceof FetchError) return 'There is no connection to Vires.'
+  if (err instanceof ApiError) {
+    switch (err.status) {
+      case 401: return 'Your sign-in has ended.'
+      case 404: return 'It no longer exists.'
+      case 409:
+        if (typeof err.detail === 'string' && err.detail.trim()) return err.detail
+        break
+      case 422: return "Vires doesn't accept that value."
+    }
+  }
+  return 'Vires has a problem right now.'
+}
+
 export function reportWriteFailure(action: string, err: unknown): void {
-  const raw = err instanceof Error ? err.message : String(err)
-  // req() formats errors as "<status>: <detail>"; the status is noise here.
-  const detail = raw.replace(/^\d+:\s*/, '')
-  console.error(`vires: ${action} failed`, err)
-  alert(`Couldn't ${action}: ${detail}\n\nNothing was saved — try again.`)
+  console.error(action, err instanceof ApiError ? err.status : undefined)
+  alert(`Couldn't ${action}: ${failureReason(err)}\n\nNothing was saved. Try again.`)
 }
 
 // Run a write and surface its failure instead of dropping it. Returns true when

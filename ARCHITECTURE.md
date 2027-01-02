@@ -15,6 +15,12 @@ Vires is moving from a Python server to one in TypeScript. Until the switch, bot
 | `scripts`       | `check.ts` is what `npm run check` runs                                          |
 | `api`, `alembic`, `tests` | The Python version. It gets repairs only, and goes after the switch    |
 
+## Coach traces
+
+The TypeScript coach records a request only when `VIRES_TRACES_PATH` names an absolute folder. Create a private folder outside the web tree. Chats contain training context, prompts and answers even after the router key and long token-like strings are masked.
+
+When `ask` finishes, Node writes a temporary gzip file and renames it to `trace-<trace id>.jsonl.gz`. Each line holds one OTLP JSON span. The `invoke_agent` root records the kind and result. Each router attempt, including retries and corrections, adds a `chat` with OpenTelemetry GenAI attributes. The W3C `traceparent` header carries the trace and root ids so the router log can be matched to the file. A write failure logs `trace unwritten` with the trace id and leaves the coach's answer unchanged.
+
 ## The nightly comparison
 
 Run `node compare.mjs vires.db /path/to/uvicorn NAME`. The caller keeps the last line of standard output, a JSON record checked with Zod. NAME identifies the check. The program takes no output path.

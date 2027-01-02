@@ -5,16 +5,21 @@ import { z } from 'zod';
 import { type GenerateRequest, type WorkoutRequest, WorkoutSpec } from '../../shared/coach.ts';
 import { Plan } from '../../shared/plan.ts';
 import type { coachContext } from './context.ts';
+import { Trace, type TraceError } from './trace.ts';
 
 type Context = ReturnType<ReturnType<typeof coachContext>>;
 type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 const schemaForModel = z.toJSONSchema(Plan.options[0]);
 const workoutSchema = z.toJSONSchema(WorkoutSpec);
-export type AskModel = (
-  messages: Message[],
-  schema: typeof schemaForModel | typeof workoutSchema,
-  kind: 'plan' | 'workout',
-) => Promise<unknown>;
+export type AskModel = {
+  tracesPath?: string | undefined;
+  (
+    messages: Message[],
+    schema: typeof schemaForModel | typeof workoutSchema,
+    kind: 'plan' | 'workout',
+    trace?: Trace,
+  ): Promise<unknown>;
+};
 
 export function unavailable() {
   return new HTTPException(503, { message: 'The coach is not available' });
@@ -164,44 +169,53 @@ export async function ask(
   today: Date,
   request: GenerateRequest | WorkoutRequest,
 ) {
-  // Authored routines may also reuse a timed exercise found only in an existing routine.
-  const exercises = [...context.exercises, ...context.routines.flatMap((r) => r.exercises)];
-  const allowed = new Map(exercises.filter((e) => e.gate !== 'block').map((e) => [e.exercise_id, e.is_timed]));
   const single = 'date' in request;
-  const form = single ? WorkoutSpec.transform((spec) => ({ ...spec, date: request.date })) : Plan;
   const kind = single ? 'workout' : 'plan';
-  let system = await instructions(path);
-  if (single)
-    system += `\n\nFor this request replace the program format and scheduling rules with the supplied single workout schema for ${request.date}. Respect all safety rules and nearby planned workouts. Give reps or, for timed exercises, duration_seconds. Never give a weight, only an optional weight_factor relative to the last working weight.`;
-  let content = `CONTEXT:\n${JSON.stringify(contextBlock(context, today))}\n\nREQUEST:\n${request.message}`;
-  if (!single && request.prior_spec)
-    content += `\n\nREFINEMENT: Apply the request to this plan and return the full updated plan:\n${JSON.stringify(request.prior_spec)}`;
-  let messages: Message[] = [
-    { role: 'system', content: system },
-    { role: 'user', content },
-  ];
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let answer: unknown;
-    try {
-      answer = await askModel(messages, single ? workoutSchema : schemaForModel, kind);
-    } catch (error) {
-      if (error instanceof HTTPException && error.status === 503) throw unavailable();
-      break;
+  const trace = askModel.tracesPath ? new Trace(askModel.tracesPath, kind) : undefined;
+  let failure: TraceError | undefined;
+  try {
+    // Authored routines may also reuse a timed exercise found only in an existing routine.
+    const exercises = [...context.exercises, ...context.routines.flatMap((r) => r.exercises)];
+    const allowed = new Map(exercises.filter((e) => e.gate !== 'block').map((e) => [e.exercise_id, e.is_timed]));
+    const form = single ? WorkoutSpec.transform((spec) => ({ ...spec, date: request.date })) : Plan;
+    let system = await instructions(path);
+    if (single)
+      system += `\n\nFor this request replace the program format and scheduling rules with the supplied single workout schema for ${request.date}. Respect all safety rules and nearby planned workouts. Give reps or, for timed exercises, duration_seconds. Never give a weight, only an optional weight_factor relative to the last working weight.`;
+    let content = `CONTEXT:\n${JSON.stringify(contextBlock(context, today))}\n\nREQUEST:\n${request.message}`;
+    if (!single && request.prior_spec)
+      content += `\n\nREFINEMENT: Apply the request to this plan and return the full updated plan:\n${JSON.stringify(request.prior_spec)}`;
+    let messages: Message[] = [
+      { role: 'system', content: system },
+      { role: 'user', content },
+    ];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let answer: unknown;
+      try {
+        answer = await askModel(messages, single ? workoutSchema : schemaForModel, kind, trace);
+      } catch (error) {
+        if (error instanceof HTTPException && error.status === 503) throw unavailable();
+        break;
+      }
+      const result = form.safeParse(answer);
+      // The union alone reports just "Invalid input". Show the fields missing from the requested form.
+      const issue = result.success
+        ? problem(result.data, context, allowed)
+        : single && result.error.issues.some((issue) => issue.code === 'unrecognized_keys')
+          ? 'Use only the supplied fields. For weight use only weight_factor.'
+          : z.prettifyError(single ? result.error : (Plan.options[0].safeParse(answer).error ?? result.error));
+      if (result.success && !issue) return { spec: result.data, exercises };
+      if (!attempt)
+        messages = [
+          ...messages,
+          { role: 'assistant', content: single ? 'Invalid workout' : (JSON.stringify(answer) ?? 'null') },
+          { role: 'user', content: `Correct the ${kind}: ${issue}` },
+        ];
     }
-    const result = form.safeParse(answer);
-    // The union alone reports just "Invalid input". Show the fields missing from the requested form.
-    const issue = result.success
-      ? problem(result.data, context, allowed)
-      : single && result.error.issues.some((issue) => issue.code === 'unrecognized_keys')
-        ? 'Use only the supplied fields. For weight use only weight_factor.'
-        : z.prettifyError(single ? result.error : (Plan.options[0].safeParse(answer).error ?? result.error));
-    if (result.success && !issue) return { spec: result.data, exercises };
-    if (!attempt)
-      messages = [
-        ...messages,
-        { role: 'assistant', content: single ? 'Invalid workout' : (JSON.stringify(answer) ?? 'null') },
-        { role: 'user', content: `Correct the ${kind}: ${issue}` },
-      ];
+    throw new HTTPException(502, { message: `Coach could not build a ${kind}` });
+  } catch (error) {
+    failure = error instanceof HTTPException && error.status === 502 ? 'invalid_answer' : 'unavailable';
+    throw error;
+  } finally {
+    await trace?.finish(failure);
   }
-  throw new HTTPException(502, { message: `Coach could not build a ${kind}` });
 }

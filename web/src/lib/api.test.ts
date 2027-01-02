@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { makeExercise, signInToken, stubFetch } from '../test/utils'
-import { api, SignedOutError } from './api'
+import { api, ApiError, SignedOutError } from './api'
 import { clearIdentityToken } from './identityToken'
 
 function mockFetch(opts: { ok?: boolean; status?: number; statusText?: string; json?: unknown } = {}) {
@@ -32,7 +32,11 @@ describe('req helper', () => {
 
   it('throws "status: detail" on an error with a JSON body', async () => {
     mockFetch({ ok: false, status: 503, json: { detail: 'coach unavailable' } })
-    await expect(api.getSettings()).rejects.toThrow('503: coach unavailable')
+    const result = api.getSettings()
+    await expect(result).rejects.toBeInstanceOf(ApiError)
+    await expect(result).rejects.toMatchObject({
+      status: 503, detail: 'coach unavailable', message: '503: coach unavailable',
+    })
   })
 
   it('falls back to statusText when the error body is not JSON', async () => {
@@ -100,7 +104,8 @@ describe('the end of a session', () => {
     const server = stubFetch(refuse, signIn)
     for (const call of [api.getMe, api.listTemplates]) {
       const error = await call().catch((err: unknown) => err)
-      expect(error).toEqual(new Error('401: Not authenticated'))
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error).toMatchObject({ status: 401, message: '401: Not authenticated' })
       expect(error).not.toBeInstanceOf(SignedOutError)
     }
     expect(server).toHaveBeenCalledTimes(2)

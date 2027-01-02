@@ -1,9 +1,10 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 /** Why the server can't start, in words of ours that the log may show. */
 export class CannotStart extends Error {}
 
-/** The variables that the Python server reads too, so both start from the same settings. */
+/** Server settings, including those shared with Python. */
 const Environment = z.object({
   VIRES_DATABASE_URL: z.templateLiteral(['sqlite:///', z.string().min(1)]).default('sqlite:///./vires.db'),
   VIRES_AUTH_BASE_URL: z.url().optional(),
@@ -12,6 +13,7 @@ const Environment = z.object({
   /** Only on a developer's own computer: every request is the invented user. */
   VIRES_DEV_AUTH_BYPASS: z.stringbool().default(false),
   VIRES_DEV_USER_ID: z.string().min(1).default('dev-user'),
+  VIRES_TRACES_PATH: z.string().refine(isAbsolute).optional(),
   VIRES_COACH_PROMPT_PATH: z.string().optional(),
   /** Whether a finished workout adapts the plan. The words are the ones that Python's settings take. */
   VIRES_AUTOREGULATION_ENABLED: z
@@ -38,6 +40,7 @@ export type SignInService = { url: string; audience: string; keySeconds: number 
 export type Config = {
   databaseFile: string;
   signIn: SignInService | { skippedAs: string };
+  tracesPath: string | undefined;
   coachPromptPath: string | undefined;
   autoregulation: boolean;
   router: { url: string; group: string; keyFile: string } | undefined;
@@ -52,6 +55,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     router: url && group && keyFile ? { url, group, keyFile } : undefined,
     databaseFile: read.VIRES_DATABASE_URL.slice('sqlite:///'.length),
     signIn: signIn(read),
+    tracesPath: read.VIRES_TRACES_PATH,
     coachPromptPath: read.VIRES_COACH_PROMPT_PATH,
     autoregulation: read.VIRES_AUTOREGULATION_ENABLED,
     port: read.VIRES_PORT,
