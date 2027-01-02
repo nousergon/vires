@@ -277,7 +277,7 @@ function Metric({
           </div>
           <div className="text-[11px] text-slate-500">
             {m.weight != null && m.reps != null && `${m.weight}×${m.reps} · `}
-            {new Date(m.date).toLocaleDateString()}
+            {new Date(m.date + 'T00:00:00').toLocaleDateString()}
           </div>
         </>
       ) : (
