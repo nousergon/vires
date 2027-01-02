@@ -114,6 +114,7 @@ describe('Log out', () => {
   })
   afterEach(() => {
     onlineManager.setOnline(true)
+    document.body.inert = false
     vi.unstubAllGlobals()
   })
 
@@ -150,11 +151,30 @@ describe('Log out', () => {
       'You are still signed in. Check the connection and try again.',
     )
     expectNothingRemoved()
+    expect(document.body.inert).toBe(false)
     await clickEnabledButton('Log out')
     await waitFor(() => expect(replace).toHaveBeenCalled())
   })
 
-  it('a sign-out throws away unsent sets without asking', async () => {
+  it('a set logged during a slow sign-out is removed without asking', async () => {
+    vi.mocked(listPending).mockResolvedValue([])
+    let answer: (value: unknown) => void = () => {}
+    signOut.mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+    renderWithProviders(<SettingsPage />)
+    await clickEnabledButton('Log out')
+    await waitFor(() => expect(signOut).toHaveBeenCalled())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(document.body.inert).toBe(true)
+    answer({ data: { success: true }, error: null })
+    await waitFor(() => expect(replace).toHaveBeenCalled())
+    expect(document.body.inert).toBe(true)
+  })
+
+  it.each([
+    ['a set waits', async () => [{ clientUuid: 'a' }]],
+    ['the sets cannot be read', () => Promise.reject(new Error('no'))],
+  ])('a sign-out throws away unsent sets without asking: %s', async (_, sets) => {
+    vi.mocked(listPending).mockImplementation(sets as never)
     confirm.mockReturnValue(false)
     renderWithProviders(<SettingsPage />)
     await clickEnabledButton('Log out')
@@ -170,6 +190,5 @@ describe('Log out', () => {
     renderWithProviders(<SettingsPage />)
     await clickEnabledButton('Log out')
     await waitFor(() => expect(replace).toHaveBeenCalled())
-    expect(confirm).not.toHaveBeenCalled()
   })
 })

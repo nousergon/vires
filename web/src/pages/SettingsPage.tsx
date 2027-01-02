@@ -125,16 +125,26 @@ function Account() {
   const { me } = useAuth()
   const logout = useMutation({
     mutationFn: async () => {
-      // A browser without storage signs out all the same, so sets that cannot be read are not asked about.
-      const waiting = await listPending().catch(() => [])
+      // Sets that cannot be read now may still be there, so it asks about them too.
+      const maybeWaiting = await listPending().then(
+        (sets) => sets.length > 0,
+        () => true,
+      )
       if (
-        waiting.length > 0 &&
+        maybeWaiting &&
         !window.confirm('Sets that were not sent are only on this phone. Signing out removes them.')
       )
         return
-      // It throws or gives an error back. The session is still open then, so everything stays.
-      const answer = await authClient.signOut()
-      if (answer?.error) throw new Error('The sign-in service did not sign out')
+      // Else someone goes back to the workout and logs a set that is removed without asking. The new page ends it.
+      document.body.inert = true
+      try {
+        // It throws or gives an error back. The session is still open then, so everything stays.
+        const answer = await authClient.signOut()
+        if (answer?.error) throw new Error('The sign-in service did not sign out')
+      } catch (e) {
+        document.body.inert = false
+        throw e
+      }
       await emptyPhone()
       // Loads the page anew: the token, React Query's data and requests under way go too.
       window.location.replace('/app/login')
