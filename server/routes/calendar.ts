@@ -14,21 +14,24 @@ export function calendar({ db, now }: Outside) {
       z.string().refine((date) => new Date(date).toJSON()?.slice(0, 10) === date, 'Invalid ISO date'),
     );
   const range = z.object({ start: Day, end: Day });
+  // A local day can include starts from either neighboring UTC day.
+  const window = "BETWEEN date(?, '-1 day') AND coalesce(date(?, '+1 day'), '9999-12-31')";
   const sessions = db.prepare(
-    `SELECT 'session' AS kind, substr(started_at, 1, 10) AS date, id, name, template_id, session_type, recurrence_source_id,
+    `SELECT 'session' AS kind, started_at, id, name, template_id, session_type, recurrence_source_id,
        CASE WHEN ended_at IS NOT NULL THEN 'completed' WHEN started_at > ? THEN 'upcoming' ELSE 'in_progress' END AS status,
        (SELECT count(*) FROM session_exercises WHERE session_id = s.id) AS exercise_count
-     FROM workout_sessions s WHERE user_id = ? AND tenant_id = ? AND substr(started_at, 1, 10) BETWEEN ? AND ?
+     FROM workout_sessions s WHERE user_id = ? AND tenant_id = ? AND substr(started_at, 1, 10) ${window}
      ORDER BY started_at`,
   );
   const planned = db.prepare(
-    `SELECT 'planned' AS kind, coalesce(substr(s.started_at, 1, 10), p.scheduled_date) AS date,
+    `SELECT 'planned' AS kind, p.scheduled_date AS date,
        p.id, p.name, p.status, p.program_id, p.template_id, p.objective_id, o.name AS objective_name,
        p.session_id, p.rescheduled_from, (SELECT count(*) FROM planned_exercises WHERE planned_workout_id = p.id) AS exercise_count
      FROM planned_workouts p
      LEFT JOIN workout_sessions s ON s.id = p.session_id AND s.user_id = p.user_id AND s.tenant_id = p.tenant_id
      LEFT JOIN objectives o ON o.id = p.objective_id AND o.user_id = p.user_id AND o.tenant_id = p.tenant_id
-     WHERE p.user_id = ? AND p.tenant_id = ? AND p.scheduled_date BETWEEN ? AND ? ORDER BY p.scheduled_date`,
+     WHERE p.user_id = ? AND p.tenant_id = ? AND coalesce(substr(s.started_at, 1, 10), p.scheduled_date) ${window}
+     ORDER BY p.scheduled_date`,
   );
   const weekly = db.prepare(
     `SELECT s.id, s.name, substr(s.started_at, 1, 10) AS first FROM workout_sessions s
@@ -46,7 +49,13 @@ export function calendar({ db, now }: Outside) {
     `SELECT id, label AS name, status, onset_date, resolved_at FROM ailment_episodes
      WHERE user_id = ? AND tenant_id = ? AND onset_date <= ? AND (resolved_at IS NULL OR resolved_at >= ?)`,
   );
-  const Session = Entry.extend({ recurrence_source_id: z.int().nullable() });
+  const Session = Entry.omit({ date: true }).extend({
+    started_at: z
+      .string()
+      .transform((time) => `${time.replace(' ', 'T')}Z`)
+      .pipe(z.iso.datetime()),
+    recurrence_source_id: z.int().nullable(),
+  });
   const Series = Entry.pick({ id: true, name: true }).extend({ first: Day });
   const Objective = Series.extend({ target_date: Day, event_end_date: Day.nullable(), first: Day.nullable() });
   const Ailment = Entry.pick({ id: true, name: true, status: true }).extend({
@@ -55,18 +64,31 @@ export function calendar({ db, now }: Outside) {
   });
 
   return new Hono<Signed>().get('/plan/calendar', (c) => {
-    const { user, tenant } = c.var;
+    const { user, tenant, dayOf } = c.var;
     const { start, end } = range.parse({
       start: c.req.queries('start')?.at(-1),
       end: c.req.queries('end')?.at(-1),
     });
     if (end < start) throw new HTTPException(400, { message: 'end must be on or after start' });
     const at = now();
-    const actual = Session.array().parse(sessions.all(timestamp(at), user, tenant, start, end));
+    const series = Series.array().parse(weekly.all(user, tenant));
+    const sources = new Set(series.map((s) => s.id));
+    const inRange = ({ date }: { date: string }) => start <= date && date <= end;
+    const actual = Session.array()
+      .parse(sessions.all(timestamp(at), user, tenant, start, end))
+      .map(({ started_at, ...session }) => {
+        // Opening a weekly occurrence looks it up by its UTC day.
+        const recurring = session.recurrence_source_id !== null || sources.has(session.id);
+        const date = recurring ? started_at.slice(0, 10) : dayOf(new Date(started_at));
+        return { ...session, date };
+      });
     const plans = Entry.array().parse(planned.all(user, tenant, start, end));
-    const statuses = new Map(actual.map((s) => [s.id, s.status]));
+    const byId = new Map(actual.map((s) => [s.id, s]));
     const fulfilled = new Set(plans.map((p) => p.session_id));
-    const entries = actual.filter((s) => !fulfilled.has(s.id)).map((s) => Entry.parse(s));
+    const entries = actual
+      .filter(inRange)
+      .filter((s) => !fulfilled.has(s.id))
+      .map((s) => Entry.parse(s));
     function days(first: string, last: string, step = 1) {
       const day = 86400000;
       const from = Date.parse(first);
@@ -77,7 +99,7 @@ export function calendar({ db, now }: Outside) {
         dates.push(new Date(t).toISOString().slice(0, 10));
       return dates;
     }
-    for (const { id, name, first } of Series.array().parse(weekly.all(user, tenant))) {
+    for (const { id, name, first } of series) {
       const logged = new Set(actual.filter((s) => s.recurrence_source_id === id).map((s) => s.date));
       for (const date of days(first, end, 7))
         if (date !== first && !logged.has(date))
@@ -95,8 +117,12 @@ export function calendar({ db, now }: Outside) {
           );
     }
     for (const plan of plans) {
-      if (plan.session_id !== null) plan.status = statuses.get(plan.session_id) ?? plan.status;
-      entries.push(plan);
+      const session = plan.session_id !== null && byId.get(plan.session_id);
+      if (session) {
+        plan.date = session.date;
+        plan.status = session.status;
+      }
+      if (inRange(plan)) entries.push(plan);
     }
     for (const { id, name, target_date: target, event_end_date, first } of Objective.array().parse(
       objectives.all(user, tenant),
@@ -111,7 +137,7 @@ export function calendar({ db, now }: Outside) {
     for (const { onset_date, resolved_at, ...fields } of Ailment.array().parse(
       ailments.all(user, tenant, end, start),
     )) {
-      for (const date of days(onset_date, resolved_at ?? at.toISOString().slice(0, 10)))
+      for (const date of days(onset_date, resolved_at ?? dayOf(at)))
         entries.push(Entry.parse({ ...fields, kind: 'ailment', date, exercise_count: 0 }));
     }
     return c.json(entries.sort((a, b) => a.date.localeCompare(b.date)));
