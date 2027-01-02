@@ -3,6 +3,7 @@ prescription and links the two. The calendar that shows them is ``calendar.py``.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -239,6 +240,7 @@ def start_planned(
             db.add(
                 SetEntry(
                     session_exercise_id=se.id,
+                    client_uuid=str(uuid.uuid4()),
                     set_number=i + 1,
                     reps=None if timed else se.target_reps,
                     weight=None if timed else se.target_weight,
