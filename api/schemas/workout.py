@@ -69,6 +69,7 @@ class SetIn(BaseModel):
 
 
 class SetUpdate(BaseModel):
+    client_uuid: str | None = None
     reps: int | None = None
     weight: float | None = None
     rpe: float | None = None
