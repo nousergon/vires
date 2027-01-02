@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type ExerciseBrief } from '../lib/api'
 import { useSettings } from '../lib/useSettings'
 import { fmtClock } from '../lib/timer'
-import { Button, Card, EmptyState, Spinner } from './ui'
+import { Button, Card, EmptyState, LoadFailed, Spinner } from './ui'
 import ExercisePicker from './ExercisePicker'
 import { TrendChart, type TrendPoint } from './TrendChart'
 
@@ -20,12 +20,14 @@ export default function ExerciseTrend() {
   const [limit, setLimit] = useState<(typeof WINDOWS)[number]>(10)
   const [pickerOpen, setPickerOpen] = useState(false)
 
-  const { data: history = [], isLoading } = useQuery({
+  const trend = useQuery({
     queryKey: ['exerciseHistory', exercise?.id, limit],
     queryFn: () => api.exerciseHistory(exercise!.id, limit),
+    networkMode: 'offlineFirst',
     enabled: exercise != null,
   })
 
+  const history = trend.data ?? []
   const points: TrendPoint[] = [...history]
     // The API returns most-recent-first; the chart reads oldest -> newest,
     // left to right.
@@ -74,8 +76,10 @@ export default function ExerciseTrend() {
             ))}
           </div>
 
-          {isLoading ? (
+          {trend.isLoading ? (
             <Spinner />
+          ) : !trend.data ? (
+            <LoadFailed onRetry={trend.refetch} />
           ) : points.length === 0 ? (
             <EmptyState
               title="No logged sets yet"
