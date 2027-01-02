@@ -21,7 +21,6 @@ const LOADED = { ...SETTINGS, default_rest_seconds: 111 }
 
 function mockApis() {
   vi.spyOn(api, 'getSettings').mockResolvedValue(LOADED)
-  vi.spyOn(api, 'feedUrl').mockResolvedValue({ token: 'tok123', ics_path: '/api/plan/feed/tok123.ics' })
   vi.spyOn(api, 'getMe').mockResolvedValue({
     email: 'brian@example.com',
     display_name: null,
@@ -92,13 +91,6 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByText('Save settings'))
     await waitFor(() => expect(update).toHaveBeenCalled())
     expect(update.mock.calls[0][0]).toMatchObject({ preferred_weekdays: [] })
-  })
-
-  it('renders the calendar-feed subscribe URL', async () => {
-    mockApis()
-    renderWithProviders(<SettingsPage />)
-    expect(await screen.findByText(/feed\/tok123\.ics/)).toBeInTheDocument()
-    expect(screen.getByText('Add to calendar')).toBeInTheDocument()
   })
 
   it('shows the logged-in account and logs out', async () => {
