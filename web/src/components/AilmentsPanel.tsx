@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { CheckInInput } from '../../../shared/limits'
 import { api, type AilmentEpisode } from '../lib/api'
+import { withWriteFailure } from '../lib/writeFailure'
 import { Button, Sheet } from './ui'
 import { isoDate } from '../lib/calendar'
+
+function saveCheckIn(id: number, body: CheckInInput) {
+  return withWriteFailure('save that check-in', () => api.addAilmentCheckIn(id, body))
+}
 
 function severityLabel(n: number): string {
   if (n <= 1) return 'minimal'
@@ -36,8 +42,8 @@ export default function AilmentsPanel({
   async function checkIn(ep: AilmentEpisode, sev: number, note?: string) {
     setBusy(true)
     try {
-      await api.addAilmentCheckIn(ep.id, { severity: sev, note: note || null })
-      refresh()
+      const ok = await saveCheckIn(ep.id, { severity: sev, note: note || null })
+      if (ok) refresh()
     } finally {
       setBusy(false)
     }
@@ -46,8 +52,10 @@ export default function AilmentsPanel({
   async function resolve(id: number) {
     setBusy(true)
     try {
-      await api.updateAilment(id, { status: 'resolved' })
-      refresh()
+      const ok = await withWriteFailure('resolve that ailment', () =>
+        api.updateAilment(id, { status: 'resolved' }),
+      )
+      if (ok) refresh()
     } finally {
       setBusy(false)
     }
@@ -123,12 +131,15 @@ export function AilmentSheet({
     if (!label.trim()) return
     setBusy(true)
     try {
-      await api.createAilment({
-        label: label.trim(),
-        onset_date: defaultDate || isoDate(new Date()),
-        notes: notes.trim() || null,
-        initial_severity: severity === '' ? null : Number(severity),
-      })
+      const ok = await withWriteFailure('register that ailment', () =>
+        api.createAilment({
+          label: label.trim(),
+          onset_date: defaultDate || isoDate(new Date()),
+          notes: notes.trim() || null,
+          initial_severity: severity === '' ? null : Number(severity),
+        }),
+      )
+      if (!ok) return
       onSaved()
       onClose()
     } finally {
@@ -269,7 +280,7 @@ export function AilmentCheckInForm({
       for (const p of pending) {
         const raw = values[p.ailment.id]
         if (raw === '') continue
-        await api.addAilmentCheckIn(p.ailment.id, { severity: Number(raw) })
+        if (!(await saveCheckIn(p.ailment.id, { severity: Number(raw) }))) return
       }
       onDone()
     } finally {

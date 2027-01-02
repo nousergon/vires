@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type Constraint } from '../lib/api'
+import { withWriteFailure } from '../lib/writeFailure'
 import { Button } from './ui'
 
 const CONSTRAINT_KINDS = ['injury', 'schedule', 'equipment'] as const
@@ -36,11 +37,14 @@ export default function ConstraintsPanel({
     if (!label.trim()) return
     setBusy(true)
     try {
-      await api.createConstraint({
-        kind,
-        label: label.trim(),
-        directives: directives.trim() || null,
-      })
+      const ok = await withWriteFailure('add that constraint', () =>
+        api.createConstraint({
+          kind,
+          label: label.trim(),
+          directives: directives.trim() || null,
+        }),
+      )
+      if (!ok) return
       setLabel('')
       setDirectives('')
       setAdding(false)
@@ -53,8 +57,8 @@ export default function ConstraintsPanel({
   async function remove(id: number) {
     setBusy(true)
     try {
-      await api.deleteConstraint(id)
-      refresh()
+      const ok = await withWriteFailure('remove that constraint', () => api.deleteConstraint(id))
+      if (ok) refresh()
     } finally {
       setBusy(false)
     }
