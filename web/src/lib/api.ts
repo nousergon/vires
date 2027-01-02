@@ -110,11 +110,6 @@ export type {
   CreatedRoutinePreview, PlannedExercisePreview, PlannedWorkoutPreview, ProgramPreview, ProgramSpec, WorkoutPreview,
 } from '../../../shared/coach'
 
-export interface FeedUrl {
-  token: string
-  ics_path: string
-}
-
 export type { ProgramModifyPreview } from '../../../shared/program'
 
 export type { ActiveObjective, Objective, ObjectiveInput, ProgramStrategy } from '../../../shared/goal'
@@ -252,8 +247,6 @@ export const api = {
   rescheduleMissed: () => req<PlannedWorkout[]>('/plan/reschedule-missed', { method: 'POST' }),
   listPrograms: () => req<ProgramSummary[]>('/plan/programs'),
   deleteProgram: (id: number) => req<void>(`/plan/programs/${id}`, { method: 'DELETE' }),
-  feedUrl: () => req<FeedUrl>('/plan/feed-url'),
-  rotateFeedUrl: () => req<FeedUrl>('/plan/feed-url/rotate', { method: 'POST' }),
 
   // coach
   coachWorkout: async (body: WorkoutRequest) => {

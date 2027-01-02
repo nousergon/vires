@@ -157,10 +157,8 @@ describe('every endpoint resolves through req', () => {
       api.startPlanned(1),
       api.listPrograms(),
       api.deleteProgram(1),
-      api.feedUrl(),
-      api.rotateFeedUrl(),
       api.coachModifyProgram(1, 'shift it'),
     ])
-    expect(f).toHaveBeenCalledTimes(32)
+    expect(f).toHaveBeenCalledTimes(30)
   })
 })
